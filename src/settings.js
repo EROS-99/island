@@ -1,0 +1,104 @@
+// Paramètres d'Island : un seul endroit, partagé par la pilule et la fenêtre de réglages.
+// Fichier : %APPDATA%\island\settings.json
+const { app } = require('electron');
+const fs = require('fs');
+const path = require('path');
+
+const DEFAULTS = {
+  // Général
+  'size': 'auto',              // 'auto' | 1 | 1.15 | 1.3 | 1.5
+  'minimal': false,            // petite pilule quand rien ne se passe
+  'showClock': true,
+  'showDate': false,
+  'showTemp': true,
+  'sounds': true,
+  'hideFullscreen': true,
+
+  // Onglets visibles
+  'pages.music': true,
+  'pages.files': true,
+  'pages.focus': true,
+  'pages.todo': true,
+  'pages.system': true,
+  'pages.notifs': true,
+
+  // Musique
+  'music.enabled': true,
+  'music.lyrics': true,
+  'music.compactLyrics': true,
+
+  // Notifications
+  'notif.show': true,
+  'notif.focusMute': true,
+  'notif.duration': 6,
+  'notif.muted': [],           // applis qui ne s'affichent pas dans la pilule
+
+  // Tâches
+  'todo.carry': true,
+
+  // Pomodoro
+  'focus.work': 25,
+  'focus.brk': 5,
+  'focus.autoBreak': true,
+
+  // Eau
+  'water.on': true,
+  'water.goal': 8,
+  'water.every': 45,
+  'water.night': true,         // pas de rappel entre 22 h et 7 h
+
+  // Étagère
+  'shelf.max': 30,
+
+  // Météo
+  'weather.place': { name: 'Lomé', country: 'Togo', lat: 6.1375, lon: 1.2123 },
+
+  // Interne
+  'migrated': false
+};
+
+let data = { ...DEFAULTS };
+const listeners = [];
+const file = () => path.join(app.getPath('userData'), 'settings.json');
+
+function load() {
+  try {
+    const saved = JSON.parse(fs.readFileSync(file(), 'utf8'));
+    for (const k of Object.keys(DEFAULTS)) {
+      if (k in saved && valid(k, saved[k])) data[k] = saved[k];
+    }
+  } catch { /* premier lancement : valeurs par défaut */ }
+}
+
+function save() {
+  try { fs.writeFileSync(file(), JSON.stringify(data, null, 2)); } catch { }
+}
+
+// La valeur doit avoir le même type que la valeur par défaut
+function valid(key, value) {
+  const def = DEFAULTS[key];
+  if (def === undefined) return false;
+  if (key === 'size') return value === 'auto' || [1, 1.15, 1.3, 1.5].includes(value);
+  if (Array.isArray(def)) return Array.isArray(value) && value.every((v) => typeof v === 'string');
+  if (def && typeof def === 'object') {
+    return value && typeof value.name === 'string' && Number.isFinite(value.lat) && Number.isFinite(value.lon);
+  }
+  if (typeof def === 'number') return Number.isFinite(value) && value > 0 && value <= 600;
+  return typeof value === typeof def;
+}
+
+function all() { return { ...data }; }
+function get(key) { return data[key]; }
+
+function set(key, value) {
+  if (!valid(key, value)) return false;
+  if (JSON.stringify(data[key]) === JSON.stringify(value)) return true;
+  data[key] = value;
+  save();
+  for (const fn of listeners) { try { fn(key, value, all()); } catch { } }
+  return true;
+}
+
+function onChange(fn) { listeners.push(fn); }
+
+module.exports = { DEFAULTS, load, all, get, set, onChange };

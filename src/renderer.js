@@ -7,6 +7,9 @@ window.addEventListener('unhandledrejection', (e) => api.log && api.log('[page] 
 const $ = (id) => document.getElementById(id);
 const pill = $('island');
 
+// Paramètres (modifiables dans la fenêtre Paramètres, appliqués en direct)
+let S = api.getSettings();
+
 // ================= Survol : ouvrir / fermer =================
 let closeTimer = null;
 
@@ -29,15 +32,13 @@ pill.addEventListener('mouseenter', openIsland);
 pill.addEventListener('mouseleave', () => { closeTimer = setTimeout(closeIsland, 350); });
 api.onForceClose(closeIsland);
 
-// Informe le processus principal de la largeur de la pilule fermée
-const compactWidth = () => {
-  const c = pill.classList;
-  if (c.contains('alerting')) return c.contains('notif') ? 380 : 320;
-  return c.contains('playing') ? 300 : 180;
-};
-const compactHeight = () => (pill.classList.contains('alerting') && pill.classList.contains('notif') ? 56 : 34);
-new MutationObserver(() => api.setWidth(compactWidth(), compactHeight()))
-  .observe(pill, { attributes: true, attributeFilter: ['class'] });
+// Informe le processus principal de la taille réelle de la pilule
+let lastSize = '';
+setInterval(() => {
+  const r = pill.getBoundingClientRect();
+  const key = Math.round(r.width) + 'x' + Math.round(r.height);
+  if (key !== lastSize) { lastSize = key; api.setWidth(r.width, r.height); }
+}, 120);
 
 // ================= Onglets =================
 function showTab(name) {
@@ -49,7 +50,9 @@ document.querySelectorAll('.tab').forEach((btn) => btn.addEventListener('click',
 
 // ================= Horloge =================
 function tickClock() {
-  $('clock').textContent = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  const now = new Date();
+  $('clock').textContent = now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  $('c-date').textContent = now.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric' }).replace('.', '');
 }
 tickClock();
 setInterval(tickClock, 1000);
@@ -87,8 +90,10 @@ function currentPos() {
 // "SDM - Topic" (YouTube) -> "SDM"
 const cleanArtist = (a) => (a || '').replace(/\s*-\s*Topic$/i, '');
 
+let lastMedia = null;
 function onMedia(m) {
-  const show = m && m.active && (m.status === 'Playing' || m.status === 'Paused') && (m.title || m.artist);
+  lastMedia = m;
+  const show = S['music.enabled'] && m && m.active && (m.status === 'Playing' || m.status === 'Paused') && (m.title || m.artist);
   pill.classList.toggle('music', !!show);
   pill.classList.toggle('playing', !!show && m.status === 'Playing');
   if (!show) { media = null; return; }
@@ -121,6 +126,10 @@ async function loadLyrics(m) {
   $('m-nolyrics').textContent = 'Recherche des paroles…';
   $('m-nolyrics').style.display = '';
 
+  if (!S['music.lyrics']) {
+    $('m-nolyrics').textContent = 'Paroles désactivées dans les paramètres';
+    return;
+  }
   let res = null;
   try { res = await api.getLyrics({ title: m.title, artist: m.artist, duration: m.duration }); } catch { }
   if (key !== currentKey) return; // le morceau a changé entre-temps
@@ -181,7 +190,7 @@ function render() {
         $('m-lines').style.transform = `translateY(${-Math.max(0, y)}px)`;
       }
     }
-    if (i >= 0 && lines[i].text) compactText = lines[i].text;
+    if (i >= 0 && lines[i].text && S['music.compactLyrics']) compactText = lines[i].text;
   }
   $('c-line').textContent = compactText;
 }
@@ -270,12 +279,14 @@ function renderShelf(items) {
 
 $('shelf-clear').addEventListener('click', async () => renderShelf(await api.shelfClear()));
 api.shelfList().then(renderShelf);
+api.onShelfChanged(renderShelf);
 
 // ================= Alerte dans la pilule =================
 let alertTimer = null;
 let alertTab = null;
 
 function chime(kind) {
+  if (!S.sounds) return;
   try {
     const ctx = new AudioContext();
     const notes = kind === 'water' ? [880, 1175] : [660, 880, 1320];
@@ -330,7 +341,7 @@ const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } ca
 
 // ================= Minuteur de concentration =================
 const RING = 2 * Math.PI * 44;
-const prefs = load('focus.prefs', { work: 25, brk: 5 });
+const prefs = { get work() { return S['focus.work']; }, get brk() { return S['focus.brk']; } };
 let stats = load('focus.stats', { date: today(), n: 0 });
 
 const focus = {
@@ -380,7 +391,7 @@ function finishPhase(skipped) {
       showAlert('☕', `Session terminée ! Pause de ${prefs.brk} min`, 'focus', 'focus');
     }
     setPhase('break');
-    focus.running = true;        // la pause démarre toute seule
+    focus.running = S['focus.autoBreak'];   // la pause démarre toute seule (réglable)
   } else {
     if (!skipped) showAlert('🍅', 'Pause finie, on s\'y remet ?', 'focus', 'focus');
     setPhase('work');
@@ -425,53 +436,50 @@ $('f-reset').addEventListener('click', resetFocus);
 $('f-skip').addEventListener('click', () => finishPhase(true));
 document.querySelectorAll('.preset').forEach((b) => b.addEventListener('click', () => {
   const [w, br] = b.dataset.p.split(',').map(Number);
-  prefs.work = w;
-  prefs.brk = br;
-  store('focus.prefs', prefs);
-  resetFocus();
+  api.setSetting('focus.work', w);
+  api.setSetting('focus.brk', br);   // resetFocus() est appelé au retour du réglage
 }));
 setInterval(renderFocus, 250);
 renderFocus();
 
 // ================= Rappels d'eau =================
-let water = load('water', { date: today(), n: 0, goal: 8, on: true, every: 45 });
-let waterNext = Date.now() + water.every * 60 * 1000;
+let water = load('water', { date: today(), n: 0 });   // seulement le compteur du jour
+const W = { get on() { return S['water.on']; }, get goal() { return S['water.goal']; }, get every() { return S['water.every']; } };
+let waterNext = Date.now() + W.every * 60 * 1000;
+const isNight = () => { const h = new Date().getHours(); return h >= 22 || h < 7; };
 
 function renderWater() {
   if (water.date !== today()) { water.date = today(); water.n = 0; store('water', water); }
-  $('w-count').textContent = `${water.n} / ${water.goal}`;
+  $('w-count').textContent = `${water.n} / ${W.goal}`;
   const g = $('w-glasses');
-  if (g.children.length !== water.goal) {
+  g.style.gridTemplateColumns = `repeat(${Math.min(W.goal, 12)}, 1fr)`;
+  if (g.children.length !== W.goal) {
     g.textContent = '';
-    for (let i = 0; i < water.goal; i++) g.appendChild(document.createElement('i'));
+    for (let i = 0; i < W.goal; i++) g.appendChild(document.createElement('i'));
   }
   [...g.children].forEach((el, i) => el.classList.toggle('full', i < water.n));
-  $('w-on').checked = water.on;
-  $('w-int').value = String(water.every);
+  $('w-on').checked = W.on;
+  if (![...$('w-int').options].some((o) => o.value === String(W.every))) {
+    $('w-int').add(new Option(W.every + ' min', String(W.every)));
+  }
+  $('w-int').value = String(W.every);
 }
 
 $('w-add').addEventListener('click', () => {
   water.n++;
   store('water', water);
-  waterNext = Date.now() + water.every * 60 * 1000;   // on repart pour un intervalle complet
+  waterNext = Date.now() + W.every * 60 * 1000;   // on repart pour un intervalle complet
   renderWater();
 });
-$('w-on').addEventListener('change', (e) => {
-  water.on = e.target.checked;
-  waterNext = Date.now() + water.every * 60 * 1000;
-  store('water', water);
-});
-$('w-int').addEventListener('change', (e) => {
-  water.every = Number(e.target.value);
-  waterNext = Date.now() + water.every * 60 * 1000;
-  store('water', water);
-});
+$('w-on').addEventListener('change', (e) => api.setSetting('water.on', e.target.checked));
+$('w-int').addEventListener('change', (e) => api.setSetting('water.every', Number(e.target.value)));
 
 setInterval(() => {
   renderWater();
-  if (water.on && Date.now() >= waterNext) {
-    waterNext = Date.now() + water.every * 60 * 1000;
-    if (water.n < water.goal) showAlert('💧', `Bois un verre d'eau (${water.n}/${water.goal})`, 'focus', 'water');
+  if (W.on && Date.now() >= waterNext) {
+    waterNext = Date.now() + W.every * 60 * 1000;
+    const quiet = S['water.night'] && isNight();
+    if (water.n < W.goal && !quiet) showAlert('💧', `Bois un verre d'eau (${water.n}/${W.goal})`, 'focus', 'water');
   }
 }, 5000);
 renderWater();
@@ -482,7 +490,7 @@ let todos = load('todos', { date: today(), items: [] });
 // Nouveau jour : on enlève ce qui est fait, on reporte le reste
 function rollover() {
   if (todos.date === today()) return;
-  todos.items = todos.items.filter((t) => !t.done).map((t) => ({ ...t, carried: true }));
+  todos.items = S['todo.carry'] ? todos.items.filter((t) => !t.done).map((t) => ({ ...t, carried: true })) : [];
   todos.date = today();
   store('todos', todos);
 }
@@ -700,7 +708,7 @@ renderCalendar();
 setInterval(renderCalendar, 60 * 1000);
 
 // ================= Notifications Windows =================
-const nPrefs = load('notif.prefs', { show: true, focusMute: true, cleared: 0 });
+const nPrefs = load('notif.prefs', { cleared: 0 });   // seulement le repère "Effacer"
 let notifList = [];
 let unread = 0;
 
@@ -770,19 +778,18 @@ api.onNotif((n) => {
   unread++;
   renderNotifs();
   const focusing = focus.running && focus.phase === 'work';
-  if (nPrefs.show && !(nPrefs.focusMute && focusing) && !pill.classList.contains('open')) {
+  const muted = (S['notif.muted'] || []).includes(n.app);
+  if (S['notif.show'] && !muted && !(S['notif.focusMute'] && focusing) && !pill.classList.contains('open')) {
     showAlert(appIcon(n), n.title || n.app, 'notifs', 'notif',
-      { sub: n.body || n.app, sound: false, duration: 6000 });
+      { sub: n.body || n.app, sound: false, duration: S['notif.duration'] * 1000 });
   }
 });
 
 // Ouvrir l'onglet efface le compteur
 document.querySelector('.tab[data-tab="notifs"]').addEventListener('click', () => { unread = 0; renderNotifs(); });
 
-$('n-show').checked = nPrefs.show;
-$('n-focus').checked = nPrefs.focusMute;
-$('n-show').addEventListener('change', (e) => { nPrefs.show = e.target.checked; store('notif.prefs', nPrefs); });
-$('n-focus').addEventListener('change', (e) => { nPrefs.focusMute = e.target.checked; store('notif.prefs', nPrefs); });
+$('n-show').addEventListener('change', (e) => api.setSetting('notif.show', e.target.checked));
+$('n-focus').addEventListener('change', (e) => api.setSetting('notif.focusMute', e.target.checked));
 $('n-clear').addEventListener('click', () => {
   nPrefs.cleared = notifList.reduce((m, n) => Math.max(m, n.id), nPrefs.cleared);
   store('notif.prefs', nPrefs);
@@ -808,3 +815,67 @@ pill.addEventListener('contextmenu', (e) => {
   e.preventDefault();
   api.showMenu();
 });
+
+// ================= Application des paramètres =================
+const TABS = ['music', 'files', 'focus', 'todo', 'system', 'notifs'];
+
+function applySettings(all, key) {
+  S = all;
+  const c = pill.classList;
+
+  // Pilule fermée : heure, date, température
+  c.toggle('no-clock', !S.showClock);
+  c.toggle('withdate', S.showDate);
+  c.toggle('no-temp', !S.showTemp);
+
+  // Onglets visibles (au moins un)
+  let visible = TABS.filter((t) => S['pages.' + t]);
+  if (!visible.length) visible = ['music'];
+  for (const t of TABS) document.querySelector(`.tab[data-tab="${t}"]`).hidden = !visible.includes(t);
+  const active = document.querySelector('.tab.active');
+  if (!active || active.hidden) showTab(visible[0]);
+
+  // Interrupteurs présents dans la pilule
+  $('n-show').checked = S['notif.show'];
+  $('n-focus').checked = S['notif.focusMute'];
+  renderWater();
+
+  if (key === 'music.enabled') onMedia(lastMedia);
+  if (key === 'music.lyrics' && lastMedia && currentKey) { currentKey = null; onMedia(lastMedia); }
+  if ((key === 'focus.work' || key === 'focus.brk') && !focus.running) resetFocus();
+  if (key === 'water.every' || key === 'water.on') waterNext = Date.now() + W.every * 60 * 1000;
+  if (key === 'weather.place') { $('wx-desc').textContent = 'Météo…'; setTimeout(refreshWeather, 300); }
+  if (key === 'todo.carry') renderTodos();
+}
+api.onSettings(applySettings);
+applySettings(S);
+
+// Pilule minimale : toute petite quand rien ne se passe
+setInterval(() => {
+  const busy = pill.classList.contains('music') || pill.classList.contains('alerting') || $('c-timer').classList.contains('on');
+  pill.classList.toggle('mini', !!S.minimal && !busy && !pill.classList.contains('open'));
+}, 250);
+
+// Bouton ⚙ : ouvre les paramètres
+$('open-settings').addEventListener('click', () => { closeIsland(); api.openSettings(); });
+
+// ================= Reprise des anciens réglages (versions ≤ 0.8) =================
+if (!S.migrated) {
+  try {
+    const old = (k) => JSON.parse(localStorage.getItem(k) || 'null');
+    const fp = old('focus.prefs');
+    if (fp) { api.setSetting('focus.work', fp.work); api.setSetting('focus.brk', fp.brk); }
+    const w = old('water');
+    if (w) {
+      if (typeof w.on === 'boolean') api.setSetting('water.on', w.on);
+      if (w.every) api.setSetting('water.every', w.every);
+      if (w.goal) api.setSetting('water.goal', w.goal);
+    }
+    const np = old('notif.prefs');
+    if (np) {
+      if (typeof np.show === 'boolean') api.setSetting('notif.show', np.show);
+      if (typeof np.focusMute === 'boolean') api.setSetting('notif.focusMute', np.focusMute);
+    }
+  } catch { }
+  api.setSetting('migrated', true);
+}

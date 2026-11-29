@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+  <link rel="stylesheet" href="settings.css">
+  <title>Paramètres Island</title>
+</head>
+<body>
+  <div class="app">
+    <aside class="side">
+      <div class="side-top">
+        <button id="close" class="close" title="Fermer"></button>
+      </div>
+      <nav id="nav" class="nav"></nav>
+      <nav id="nav-bottom" class="nav bottom"></nav>
+    </aside>
+    <main class="content">
+      <div class="drag"></div>
+      <h1 id="title"></h1>
+      <div id="body"></div>
+    </main>
+  </div>
+  <script src="settings-ui.js"></script>
+</body>
+</html>

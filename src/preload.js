@@ -8,6 +8,20 @@ contextBridge.exposeInMainWorld('islandApi', {
 
   showMenu: () => ipcRenderer.send('menu:show'),
 
+  // Paramètres
+  getSettings: () => ipcRenderer.sendSync('settings:getSync'),
+  setSetting: (key, value) => ipcRenderer.invoke('settings:set', key, value),
+  onSettings: (cb) => ipcRenderer.on('settings:changed', (_e, all, key) => cb(all, key)),
+  openSettings: (section) => ipcRenderer.send('settings:open', section),
+  onGoto: (cb) => ipcRenderer.on('settings:goto', (_e, section) => cb(section)),
+  startup: (on) => ipcRenderer.invoke('settings:startup', on),
+  searchPlace: (q) => ipcRenderer.invoke('settings:searchPlace', q),
+  notifApps: () => ipcRenderer.invoke('settings:notifApps'),
+  appInfo: () => ipcRenderer.invoke('app:info'),
+  appAction: (action) => ipcRenderer.send('app:action', action),
+  onUpdateStatus: (cb) => ipcRenderer.on('update:status', (_e, st) => cb(st)),
+  onShelfChanged: (cb) => ipcRenderer.on('shelf:changed', (_e, l) => cb(l)),
+
   // Pilule
   setHover: (isOpen) => ipcRenderer.send('island:hover', isOpen),
   setWidth: (w, h) => ipcRenderer.send('island:width', w, h),

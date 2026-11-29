@@ -28,6 +28,8 @@ html, body {
     border-radius .45s ease;
 }
 .island.playing { width: 300px; }
+.island.withdate:not(.music) { width: 220px; }
+.island.mini { width: 96px; }
 .island.open { width: 440px; height: 220px; border-radius: 32px; }
 
 /* ---------- Vue réduite ---------- */
@@ -93,10 +95,17 @@ html, body {
 }
 .island.open .expanded { opacity: 1; pointer-events: auto; transition-delay: .15s; }
 
-.tabs { display: flex; gap: 5px; margin-bottom: 12px; }
+.tabs { display: flex; gap: 4px; margin-bottom: 12px; align-items: center; }
+.gear {
+  margin-left: auto; width: 24px; height: 24px; flex: none; border: none; border-radius: 50%;
+  background: none; color: #888; cursor: pointer; display: flex; align-items: center; justify-content: center;
+  transition: color .2s, transform .4s, background .2s;
+}
+.gear:hover { color: #fff; background: #1c1c1e; transform: rotate(60deg); }
+.gear svg { width: 16px; height: 16px; }
 .tab {
   background: #1c1c1e; color: #aaa; border: none; border-radius: 12px;
-  padding: 5px 9px; font: inherit; font-size: 12px; cursor: pointer;
+  padding: 5px 8px; font: inherit; font-size: 11.5px; cursor: pointer;
   transition: background .2s, color .2s; position: relative;
 }
 .tab:hover { color: #fff; }
@@ -408,3 +417,12 @@ html, body {
 .n-body { font-size: 11px; color: #aaa; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .n-empty { position: absolute; inset: 24px 0 0; display: none; align-items: center; justify-content: center; color: #666; font-size: 12px; text-align: center; }
 .notifs.empty .n-empty { display: flex; }
+
+/* ---------- Réglages d'affichage de la pilule fermée ---------- */
+.c-date { font-size: 12px; color: #aaa; display: none; text-transform: capitalize; }
+.island.withdate .c-date { display: inline; }
+.island.no-clock .clock { display: none; }
+.island.no-temp .c-temp { display: none; }
+.island.mini .c-right, .island.mini .c-temp, .island.mini .c-date { display: none; }
+.island.mini .c-idle { justify-content: center; padding: 0 10px; }
+.tab[hidden] { display: none; }

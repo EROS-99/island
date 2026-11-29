@@ -1,0 +1,398 @@
+// Fenêtre des paramètres : construit les pages à partir de la liste SECTIONS
+const api = window.islandApi;
+window.addEventListener('error', (e) => api.log && api.log('[paramètres] ' + e.message + ' (' + e.filename + ':' + e.lineno + ')'));
+window.addEventListener('unhandledrejection', (e) => api.log && api.log('[paramètres] ' + (e.reason && e.reason.message || e.reason)));
+const $ = (id) => document.getElementById(id);
+let S = api.getSettings();
+
+// ---------- Icônes (traits blancs) ----------
+const ICON = {
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
+  pill: '<rect x="3" y="8" width="18" height="8" rx="4"/>',
+  pages: '<rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  music: '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
+  bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>',
+  check: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+  timer: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M9 2h6"/>',
+  drop: '<path d="M12 2.7 6.3 8.4a8 8 0 1 0 11.4 0z"/>',
+  clip: '<path d="m21.4 11-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/>'
+};
+
+// ---------- Description des pages ----------
+const SECTIONS = [
+  { id: 'general', label: 'Général', icon: 'gear', color: '#8e8e93', groups: [
+    { title: 'Démarrage', rows: [
+      { type: 'startup', label: 'Lancer avec Windows', desc: "Island s'ouvre tout seul à l'allumage du PC" }
+    ] },
+    { title: 'Sons', rows: [
+      { type: 'toggle', key: 'sounds', label: 'Sons des rappels', desc: 'Pomodoro, eau et batterie faible' }
+    ] },
+    { title: 'Plein écran', rows: [
+      { type: 'toggle', key: 'hideFullscreen', label: 'Masquer en plein écran', desc: 'Jeux, vidéos et diaporamas qui remplissent l\'écran' }
+    ] }
+  ] },
+
+  { id: 'pill', label: 'Pilule', icon: 'pill', color: '#5e5ce6', groups: [
+    { title: 'Taille', rows: [
+      { type: 'segment', key: 'size', col: true, label: 'Taille de la pilule', desc: 'Appliquée tout de suite',
+        options: [['auto', 'Auto'], [1, '100 %'], [1.15, '115 %'], [1.3, '130 %'], [1.5, '150 %']] }
+    ] },
+    { title: 'Pilule fermée', rows: [
+      { type: 'toggle', key: 'minimal', label: 'Pilule minimale', desc: 'Toute petite quand rien ne joue' },
+      { type: 'toggle', key: 'showClock', label: 'Heure' },
+      { type: 'toggle', key: 'showDate', label: 'Date', desc: 'Par exemple « Dim 29 »' },
+      { type: 'toggle', key: 'showTemp', label: 'Température', desc: 'Météo de la ville choisie' }
+    ] }
+  ] },
+
+  { id: 'pages', label: 'Onglets', icon: 'pages', color: '#0a84ff', groups: [
+    { title: 'Onglets affichés dans la pilule ouverte', desc: 'Il en faut au moins un.', rows: [
+      { type: 'toggle', key: 'pages.music', label: 'Musique' },
+      { type: 'toggle', key: 'pages.files', label: 'Fichiers' },
+      { type: 'toggle', key: 'pages.focus', label: 'Focus', desc: 'Pomodoro et eau' },
+      { type: 'toggle', key: 'pages.todo', label: 'Tâches' },
+      { type: 'toggle', key: 'pages.system', label: 'Système', desc: 'Météo, PC et calendrier' },
+      { type: 'toggle', key: 'pages.notifs', label: 'Notifs' }
+    ] }
+  ] },
+
+  { id: 'music', label: 'Musique et paroles', icon: 'music', color: '#ff375f', groups: [
+    { title: 'Musique', rows: [
+      { type: 'toggle', key: 'music.enabled', label: 'Afficher la musique', desc: 'Pochette, titre et contrôles (Spotify, YouTube…)' }
+    ] },
+    { title: 'Paroles', rows: [
+      { type: 'toggle', key: 'music.lyrics', label: 'Paroles synchronisées', desc: 'Recherchées sur LRCLIB' },
+      { type: 'toggle', key: 'music.compactLyrics', label: 'Paroles dans la pilule fermée', desc: 'Sinon : titre — artiste' }
+    ] }
+  ] },
+
+  { id: 'notifs', label: 'Notifications', icon: 'bell', color: '#ff453a', groups: [
+    { title: 'Affichage', rows: [
+      { type: 'toggle', key: 'notif.show', label: 'Afficher dans la pilule', desc: 'WhatsApp, navigateur, Outlook…' },
+      { type: 'toggle', key: 'notif.focusMute', label: 'Silence pendant le Focus', desc: 'Rien ne s\'affiche pendant une session de travail' },
+      { type: 'segment', key: 'notif.duration', label: 'Durée d\'affichage', options: [[4, '4 s'], [6, '6 s'], [10, '10 s']] }
+    ] },
+    { title: 'Applis', desc: 'Les applis désactivées restent dans l\'onglet Notifs, mais ne s\'affichent plus dans la pilule.', rows: [
+      { type: 'apps' }
+    ] }
+  ] },
+
+  { id: 'todo', label: 'Tâches', icon: 'check', color: '#30d158', groups: [
+    { title: 'Nouveau jour', rows: [
+      { type: 'toggle', key: 'todo.carry', label: 'Reporter les tâches non faites', desc: 'Sinon, la liste repart à zéro chaque matin' }
+    ] }
+  ] },
+
+  { id: 'focus', label: 'Pomodoro', icon: 'timer', color: '#bf5af2', groups: [
+    { title: 'Durées', rows: [
+      { type: 'stepper', key: 'focus.work', label: 'Concentration', min: 5, max: 120, step: 5, unit: 'min' },
+      { type: 'stepper', key: 'focus.brk', label: 'Pause', min: 1, max: 60, step: 1, unit: 'min' }
+    ] },
+    { title: 'Enchaînement', rows: [
+      { type: 'toggle', key: 'focus.autoBreak', label: 'Lancer la pause automatiquement', desc: 'À la fin d\'une session de concentration' }
+    ] }
+  ] },
+
+  { id: 'water', label: 'Eau', icon: 'drop', color: '#32ade6', groups: [
+    { title: 'Rappels', rows: [
+      { type: 'toggle', key: 'water.on', label: 'Rappels pour boire' },
+      { type: 'segment', key: 'water.every', label: 'Intervalle', options: [[30, '30 min'], [45, '45 min'], [60, '1 h'], [90, '1 h 30']] },
+      { type: 'toggle', key: 'water.night', label: 'Pas de rappel la nuit', desc: 'Entre 22 h et 7 h' }
+    ] },
+    { title: 'Objectif', rows: [
+      { type: 'stepper', key: 'water.goal', label: 'Verres par jour', min: 1, max: 20, step: 1, unit: 'verres' }
+    ] }
+  ] },
+
+  { id: 'shelf', label: 'Étagère', icon: 'clip', color: '#ff9f0a', groups: [
+    { title: 'Capacité', rows: [
+      { type: 'segment', key: 'shelf.max', label: 'Fichiers au maximum', options: [[10, '10'], [20, '20'], [30, '30'], [50, '50']] }
+    ] },
+    { title: 'Contenu', rows: [
+      { type: 'button', label: 'Vider l\'étagère', desc: 'Les fichiers ne sont pas supprimés de ton PC', text: 'Tout retirer', action: 'shelf-clear', danger: true }
+    ] }
+  ] },
+
+  { id: 'weather', label: 'Météo', icon: 'sun', color: '#ffb800', groups: [
+    { title: 'Ville', rows: [{ type: 'place' }] }
+  ] },
+
+  { id: 'about', label: 'À propos', icon: 'info', color: '#636366', bottom: true, groups: [
+    { rows: [{ type: 'about' }] }
+  ] }
+];
+
+// ---------- Petits outils ----------
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+function labelBox(label, desc) {
+  const box = el('div', 'label');
+  box.appendChild(el('b', '', label));
+  if (desc) box.appendChild(el('small', '', desc));
+  return box;
+}
+function toast(msg) {
+  let t = document.querySelector('.toast');
+  if (!t) { t = el('div', 'toast'); document.body.appendChild(t); }
+  t.textContent = msg;
+  t.classList.add('on');
+  clearTimeout(t._h);
+  t._h = setTimeout(() => t.classList.remove('on'), 1400);
+}
+async function setSetting(key, value) {
+  const ok = await api.setSetting(key, value);
+  if (!ok) toast('Valeur refusée');
+}
+function switchEl(checked, onChange) {
+  const lab = el('label', 'switch');
+  const input = el('input');
+  input.type = 'checkbox';
+  input.checked = !!checked;
+  input.addEventListener('change', () => onChange(input.checked, input));
+  lab.append(input, el('i'));
+  return lab;
+}
+
+// ---------- Construction des lignes ----------
+const builders = {
+  toggle(r) {
+    const row = el('div', 'row');
+    row.append(labelBox(r.label, r.desc), switchEl(S[r.key], (on, input) => {
+      // Onglets : il en faut au moins un
+      if (!on && r.key.startsWith('pages.')) {
+        const left = Object.keys(S).filter((k) => k.startsWith('pages.') && S[k] && k !== r.key);
+        if (!left.length) { input.checked = true; toast('Il faut garder au moins un onglet'); return; }
+      }
+      setSetting(r.key, on);
+    }));
+    return row;
+  },
+
+  segment(r) {
+    const row = el('div', 'row' + (r.col ? ' col' : ''));
+    if (r.col) {
+      const head = el('div', 'label');
+      head.appendChild(el('b', '', r.label));
+      if (r.desc) head.appendChild(el('small', '', r.desc));
+      row.appendChild(head);
+    } else row.appendChild(labelBox(r.label, r.desc));
+    const seg = el('div', 'seg');
+    for (const [val, text] of r.options) {
+      const b = el('button', S[r.key] === val ? 'active' : '', text);
+      b.addEventListener('click', () => setSetting(r.key, val));
+      seg.appendChild(b);
+    }
+    row.appendChild(seg);
+    return row;
+  },
+
+  stepper(r) {
+    const row = el('div', 'row');
+    row.appendChild(labelBox(r.label, r.desc));
+    const st = el('div', 'stepper');
+    const minus = el('button', '', '−');
+    const val = el('span', '', `${S[r.key]} ${r.unit}`);
+    const plus = el('button', '', '+');
+    const change = (d) => {
+      const v = Math.min(r.max, Math.max(r.min, S[r.key] + d));
+      if (v !== S[r.key]) setSetting(r.key, v);
+    };
+    minus.addEventListener('click', () => change(-r.step));
+    plus.addEventListener('click', () => change(r.step));
+    st.append(minus, val, plus);
+    row.appendChild(st);
+    return row;
+  },
+
+  button(r) {
+    const row = el('div', 'row');
+    row.appendChild(labelBox(r.label, r.desc));
+    const b = el('button', 'btn' + (r.danger ? ' danger' : ''), r.text);
+    b.addEventListener('click', () => { api.appAction(r.action); toast('C\'est fait'); });
+    row.appendChild(b);
+    return row;
+  },
+
+  startup(r) {
+    const row = el('div', 'row');
+    row.appendChild(labelBox(r.label, r.desc));
+    const sw = switchEl(false, async (on) => { await api.startup(on); toast(on ? 'Activé' : 'Désactivé'); });
+    row.appendChild(sw);
+    api.startup().then((st) => {
+      sw.querySelector('input').checked = st.on;
+      if (!st.packaged) {
+        row.classList.add('disabled');
+        row.querySelector('small').textContent = 'Disponible dans la version installée';
+      }
+    });
+    return row;
+  },
+
+  apps() {
+    const wrap = el('div');
+    api.notifApps().then((apps) => {
+      if (!apps.length) {
+        const row = el('div', 'row');
+        row.appendChild(el('span', 'muted', 'Aucune appli pour l\'instant : elles apparaîtront ici après leurs premières notifications.'));
+        wrap.appendChild(row);
+        return;
+      }
+      for (const name of apps) {
+        const row = el('div', 'row');
+        row.appendChild(labelBox(name));
+        const muted = S['notif.muted'] || [];
+        row.appendChild(switchEl(!muted.includes(name), (on) => {
+          const list = new Set(S['notif.muted'] || []);
+          if (on) list.delete(name); else list.add(name);
+          setSetting('notif.muted', [...list]);
+        }));
+        wrap.appendChild(row);
+      }
+    });
+    wrap.className = 'rows';
+    return wrap;
+  },
+
+  place() {
+    const wrap = el('div', 'rows');
+    const cur = el('div', 'row');
+    const p = S['weather.place'];
+    cur.appendChild(labelBox(p.name, [p.region, p.country].filter(Boolean).join(', ') || 'Ville actuelle'));
+    wrap.appendChild(cur);
+
+    const row = el('div', 'row col');
+    const form = el('form', 'search');
+    const input = el('input');
+    input.placeholder = 'Chercher une ville (ex. Kara, Sokodé, Paris…)';
+    const btn = el('button', 'btn primary', 'Chercher');
+    form.append(input, btn);
+    const results = el('div', 'results');
+    row.append(form, results);
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      results.textContent = '';
+      results.appendChild(el('span', 'muted', 'Recherche…'));
+      const list = await api.searchPlace(input.value);
+      results.textContent = '';
+      if (!list.length) { results.appendChild(el('span', 'muted', 'Aucune ville trouvée.')); return; }
+      for (const r of list) {
+        const b = el('button');
+        b.type = 'button';
+        b.append(document.createTextNode(r.name), el('small', '', [r.region, r.country].filter(Boolean).join(', ')));
+        b.addEventListener('click', () => {
+          setSetting('weather.place', { name: r.name, region: r.region, country: r.country, lat: r.lat, lon: r.lon });
+          toast('Ville : ' + r.name);
+        });
+        results.appendChild(b);
+      }
+    });
+    wrap.appendChild(row);
+    return wrap;
+  },
+
+  about() {
+    const box = el('div', 'about');
+    const logo = el('img', 'logo');
+    logo.src = '../assets/icon256.png';
+    const h = el('h2', '', 'Island');
+    const v = el('div', 'muted', '…');
+    const st = el('div', 'muted', '');
+    const actions = el('div', 'actions');
+    const upd = el('button', 'btn primary', 'Rechercher une mise à jour');
+    const gh = el('button', 'btn', 'Voir sur GitHub');
+    const logb = el('button', 'btn', 'Ouvrir le journal');
+    const quit = el('button', 'btn danger', 'Quitter Island');
+    actions.append(upd, gh, logb, quit);
+    box.append(logo, h, v, st, actions, el('div', 'muted', 'Dynamic Island pour Windows · Henoc GOZAN'));
+
+    const STATUS = {
+      dev: 'Mode développement : pas de mise à jour automatique',
+      idle: '', checking: 'Recherche en cours…', none: 'Island est à jour ✓',
+      downloading: 'Nouvelle version en cours de téléchargement…', ready: 'Mise à jour prête',
+      error: 'Impossible de vérifier (connexion ?)'
+    };
+    let info = null;
+    const showStatus = (s) => {
+      st.textContent = STATUS[s] || '';
+      upd.textContent = s === 'ready' ? 'Installer et redémarrer' : 'Rechercher une mise à jour';
+      upd.disabled = s === 'dev' || s === 'checking' || s === 'downloading';
+      upd.style.opacity = upd.disabled ? .5 : 1;
+    };
+    api.appInfo().then((i) => {
+      info = i;
+      v.textContent = 'Version ' + i.version;
+      showStatus(i.update);
+    });
+    api.onUpdateStatus(showStatus);
+    upd.addEventListener('click', () => api.appAction(info && info.update === 'ready' ? 'install-update' : 'check-updates'));
+    gh.addEventListener('click', () => api.appAction('open-github'));
+    logb.addEventListener('click', () => api.appAction('open-log'));
+    quit.addEventListener('click', () => api.appAction('quit'));
+    return box;
+  }
+};
+
+// ---------- Rendu ----------
+let current = 'general';
+
+function renderNav() {
+  for (const [boxId, bottom] of [['nav', false], ['nav-bottom', true]]) {
+    const nav = $(boxId);
+    nav.textContent = '';
+    for (const sec of SECTIONS.filter((x) => !!x.bottom === bottom)) {
+      const b = el('button', sec.id === current ? 'active' : '');
+      const ico = el('span', 'ico');
+      ico.style.background = sec.color;
+      ico.innerHTML = `<svg viewBox="0 0 24 24">${ICON[sec.icon]}</svg>`;
+      b.append(ico, document.createTextNode(sec.label));
+      b.addEventListener('click', () => show(sec.id));
+      nav.appendChild(b);
+    }
+  }
+}
+
+function renderPage() {
+  const sec = SECTIONS.find((x) => x.id === current) || SECTIONS[0];
+  $('title').textContent = sec.label;
+  const body = $('body');
+  const scroll = document.querySelector('.content').scrollTop;
+  body.textContent = '';
+  for (const g of sec.groups) {
+    const group = el('div', 'group');
+    if (g.title) group.appendChild(el('div', 'group-title', g.title));
+    const card = el('div', 'card');
+    for (const r of g.rows) card.appendChild(builders[r.type](r));
+    group.appendChild(card);
+    if (g.desc) group.appendChild(el('div', 'group-desc', g.desc));
+    body.appendChild(group);
+  }
+  document.querySelector('.content').scrollTop = scroll;
+}
+
+function show(id) {
+  if (!SECTIONS.some((x) => x.id === id)) id = 'general';
+  current = id;
+  document.querySelector('.content').scrollTop = 0;
+  renderNav();
+  renderPage();
+}
+
+// Un réglage a changé (ici ou dans la pilule) : on redessine la page
+api.onSettings((all, key) => {
+  S = all;
+  // Pendant une recherche de ville, on ne redessine que si la ville change
+  if (current === 'weather' && key !== 'weather.place') return;
+  renderPage();
+});
+api.onGoto(show);
+
+$('close').addEventListener('click', () => api.appAction('close-settings'));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') api.appAction('close-settings'); });
+
+show(decodeURIComponent(location.hash.slice(1)) || 'general');
