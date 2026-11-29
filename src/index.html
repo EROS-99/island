@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src https:">
+  <link rel="stylesheet" href="styles.css">
+  <title>Island</title>
+</head>
+<body>
+  <div id="island" class="island">
+    <!-- Vue réduite -->
+    <div class="compact">
+      <div class="c-idle">
+        <span class="c-left"><span id="clock" class="clock">--:--</span><span id="c-temp" class="c-temp"></span></span>
+        <span class="c-right">
+          <span id="c-timer" class="c-timer"></span>
+          <span id="c-shelf" class="c-shelf" title="Fichiers sur l'étagère"></span>
+          <span class="dot"></span>
+        </span>
+      </div>
+      <div class="c-music">
+        <div class="art-box c-box">♪<img id="c-art" alt=""></div>
+        <span id="c-line" class="c-line"></span>
+        <span id="c-mtimer" class="c-timer"></span>
+        <div class="eq"><i></i><i></i><i></i><i></i></div>
+      </div>
+      <div class="c-alert">
+        <span id="a-icon" class="a-icon"></span>
+        <span class="a-body"><span id="a-text" class="a-text"></span><span id="a-sub" class="a-sub"></span></span>
+      </div>
+    </div>
+
+    <!-- Vue ouverte -->
+    <div class="expanded">
+      <nav class="tabs">
+        <button class="tab active" data-tab="music">Musique</button>
+        <button class="tab" data-tab="files">Fichiers</button>
+        <button class="tab" data-tab="focus">Focus</button>
+        <button class="tab" data-tab="todo">Tâches</button>
+        <button class="tab" data-tab="system">Système</button>
+        <button class="tab" data-tab="notifs">Notifs<b id="n-badge" class="n-badge"></b></button>
+      </nav>
+
+      <section class="panel active" data-panel="music">
+        <p id="m-empty" class="soon">Aucune musique en cours</p>
+        <div id="m-player" class="player">
+          <div class="m-left">
+            <div class="m-head">
+              <div class="art-box m-box">♪<img id="m-art" alt=""></div>
+              <div class="m-info">
+                <div id="m-title" class="m-title"></div>
+                <div id="m-artist" class="m-artist"></div>
+              </div>
+            </div>
+            <div class="m-progress">
+              <div class="bar"><div id="m-fill" class="fill"></div></div>
+              <div class="times"><span id="m-pos">0:00</span><span id="m-dur">0:00</span></div>
+            </div>
+            <div class="m-controls">
+              <button class="ctl" data-cmd="prev" title="Précédent">
+                <svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg>
+              </button>
+              <button class="ctl big" data-cmd="toggle" title="Lecture / Pause">
+                <svg id="i-play" viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg>
+                <svg id="i-pause" viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>
+              </button>
+              <button class="ctl" data-cmd="next" title="Suivant">
+                <svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="m-lyrics">
+            <div id="m-lines" class="lines"></div>
+            <p id="m-nolyrics" class="nolyrics">Recherche des paroles…</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" data-panel="files">
+        <div id="shelf" class="shelf empty">
+          <div class="shelf-head">
+            <span id="shelf-count">Étagère</span>
+            <button id="shelf-clear" class="link">Tout retirer</button>
+          </div>
+          <div id="shelf-grid" class="shelf-grid"></div>
+          <div class="shelf-hint">
+            <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v3h16v-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>Glisse des fichiers sur la pilule</span>
+          </div>
+        </div>
+      </section>
+      <section class="panel" data-panel="focus">
+        <div class="focus">
+          <div class="pomo">
+            <div class="ring">
+              <svg viewBox="0 0 100 100">
+                <circle class="track" cx="50" cy="50" r="44"/>
+                <circle id="ring-fill" class="prog" cx="50" cy="50" r="44"/>
+              </svg>
+              <div class="ring-text"><b id="f-time">25:00</b><span id="f-phase">Concentration</span></div>
+            </div>
+            <div class="pomo-side">
+              <div class="presets">
+                <button class="preset" data-p="25,5">25/5</button>
+                <button class="preset" data-p="50,10">50/10</button>
+                <button class="preset" data-p="90,15">90/15</button>
+              </div>
+              <div class="pomo-btns">
+                <button id="f-start" class="pbtn primary">Démarrer</button>
+                <button id="f-reset" class="pbtn" title="Réinitialiser">↺</button>
+                <button id="f-skip" class="pbtn" title="Passer à la suite">⏭</button>
+              </div>
+              <div id="f-count" class="f-count"></div>
+            </div>
+          </div>
+          <div class="water">
+            <div class="w-head">
+              <span>💧 Eau</span>
+              <label class="switch" title="Rappels"><input type="checkbox" id="w-on"><i></i></label>
+            </div>
+            <div id="w-glasses" class="glasses"></div>
+            <div class="w-row"><span id="w-count">0 / 8</span><button id="w-add" class="pbtn">+1 verre</button></div>
+            <div class="w-every">Rappel toutes les
+              <select id="w-int"><option value="30">30 min</option><option value="45">45 min</option><option value="60">1 h</option><option value="90">1 h 30</option></select>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section class="panel" data-panel="todo">
+        <div class="todo">
+          <form id="t-form" class="t-form" autocomplete="off">
+            <input id="t-input" maxlength="120" placeholder="Nouvelle tâche… (! devant = importante)">
+            <button id="t-add" type="button" class="t-add" title="Ajouter">+</button>
+          </form>
+          <ul id="t-list" class="t-list"></ul>
+          <p id="t-empty" class="t-empty">Rien de prévu pour aujourd'hui ✨</p>
+          <div class="t-foot">
+            <div class="t-bar"><div id="t-fill"></div></div>
+            <span id="t-stat">0 / 0</span>
+            <button id="t-clear" class="link" title="Retirer les tâches faites">Nettoyer</button>
+          </div>
+        </div>
+      </section>
+      <section class="panel" data-panel="system">
+        <div class="sys">
+          <div class="wx">
+            <div class="wx-now">
+              <span id="wx-icon" class="wx-icon">⛅</span>
+              <div class="wx-main"><b id="wx-temp">--°</b><small id="wx-desc">Météo…</small></div>
+            </div>
+            <div id="wx-meta" class="wx-meta"></div>
+            <div id="wx-days" class="wx-days"></div>
+          </div>
+          <div class="stats">
+            <div class="st"><span>CPU</span><div class="sbar"><i id="st-cpu"></i></div><em id="st-cpu-v">–</em></div>
+            <div class="st"><span>RAM</span><div class="sbar"><i id="st-ram"></i></div><em id="st-ram-v">–</em></div>
+            <div class="st"><span>Disque</span><div class="sbar"><i id="st-disk"></i></div><em id="st-disk-v">–</em></div>
+            <div class="st"><span>Batt.</span><div class="sbar"><i id="st-bat"></i></div><em id="st-bat-v">–</em></div>
+            <div id="st-extra" class="st-extra"></div>
+          </div>
+          <div class="cal">
+            <div id="cal-title" class="cal-title"></div>
+            <div id="cal-grid" class="cal-grid"></div>
+          </div>
+        </div>
+      </section>
+      <section class="panel" data-panel="notifs">
+        <div class="notifs">
+          <div class="n-head">
+            <label class="n-opt"><span class="switch"><input type="checkbox" id="n-show"><i></i></span>Dans la pilule</label>
+            <label class="n-opt"><span class="switch"><input type="checkbox" id="n-focus"><i></i></span>Silence en Focus</label>
+            <button id="n-clear" class="link">Effacer</button>
+          </div>
+          <ul id="n-list" class="n-list"></ul>
+          <p id="n-empty" class="n-empty">Aucune notification</p>
+        </div>
+      </section>
+    </div>
+  </div>
+  <script src="renderer.js"></script>
+</body>
+</html>

@@ -1,0 +1,38 @@
+// Pont sécurisé entre la page et le processus principal
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
+
+contextBridge.exposeInMainWorld('islandApi', {
+  log: (msg) => ipcRenderer.send('app:log', String(msg)),
+
+  onUpdate: (cb) => ipcRenderer.on('update:ready', (_e, v) => cb(v)),
+
+  showMenu: () => ipcRenderer.send('menu:show'),
+
+  // Pilule
+  setHover: (isOpen) => ipcRenderer.send('island:hover', isOpen),
+  setWidth: (w, h) => ipcRenderer.send('island:width', w, h),
+  onForceClose: (cb) => ipcRenderer.on('island:force-close', () => cb()),
+
+  // Musique
+  onMedia: (cb) => ipcRenderer.on('media:update', (_e, state) => cb(state)),
+  mediaCmd: (cmd) => ipcRenderer.send('media:cmd', cmd),
+  getLyrics: (info) => ipcRenderer.invoke('lyrics:get', info),
+
+  // Système
+  sysStats: () => ipcRenderer.invoke('sys:stats'),
+  weather: () => ipcRenderer.invoke('sys:weather'),
+
+  // Notifications
+  notifList: () => ipcRenderer.invoke('notif:list'),
+  onNotif: (cb) => ipcRenderer.on('notif:new', (_e, n) => cb(n)),
+
+  // Étagère à fichiers
+  pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } },
+  shelfList: () => ipcRenderer.invoke('shelf:list'),
+  shelfAdd: (paths) => ipcRenderer.invoke('shelf:add', paths),
+  shelfRemove: (p) => ipcRenderer.invoke('shelf:remove', p),
+  shelfClear: () => ipcRenderer.invoke('shelf:clear'),
+  shelfOpen: (p) => ipcRenderer.send('shelf:open', p),
+  shelfReveal: (p) => ipcRenderer.send('shelf:reveal', p),
+  shelfDrag: (p) => ipcRenderer.send('shelf:drag', p)
+});
