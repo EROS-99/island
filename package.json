@@ -1,6 +1,6 @@
 {
   "name": "island",
-  "version": "0.8.0",
+  "version": "0.10.0",
   "description": "Dynamic Island pour Windows",
   "main": "src/main.js",
   "scripts": {
@@ -30,7 +30,7 @@
       "package.json"
     ],
     "asarUnpack": [
-      "src/media.ps1"
+      "src/*.ps1"
     ],
     "win": {
       "target": [

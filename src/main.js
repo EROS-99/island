@@ -7,15 +7,22 @@ const { getLyrics } = require('./lyrics');
 const shelf = require('./shelf');
 const system = require('./system');
 const { NotificationWatcher } = require('./notifications');
+const settings = require('./settings');
+const { DownloadWatcher } = require('./downloads');
+const { DeviceWatcher } = require('./devices');
+const clips = require('./clipboard');
 
 // Zone transparente qui contient la pilule (taille max ouverte + marge pour l'ombre)
 const WIN_W = 480;
 const WIN_H = 260;
 
 let win = null;
+let settingsWin = null;
 let tray = null;
 let media = null;
 let notifs = null;
+let downloads = null;
+let devices = null;
 
 // Journal de diagnostic : %APPDATA%\island\island.log
 let LOG_FILE = null;
@@ -28,15 +35,38 @@ function log(...parts) {
   } catch { /* pas grave */ }
 }
 
-function createWindow() {
-  const display = screen.getPrimaryDisplay();
-  const { x, y, width } = display.bounds;
+// ---------- Taille de la pilule ----------
+function scale() {
+  const v = settings.get('size');
+  if (v !== 'auto') return v;
+  // Auto : un peu plus grand sur les grands écrans
+  return screen.getPrimaryDisplay().size.width >= 2400 ? 1.15 : 1;
+}
 
+function placeWindow() {
+  if (!win || win.isDestroyed()) return;
+  const z = scale();
+  const w = Math.round(WIN_W * z);
+  const h = Math.round(WIN_H * z);
+  const { x, y, width } = screen.getPrimaryDisplay().bounds;
+  const pos = settings.get('appearance.position');
+  const left = pos === 'left' ? x : pos === 'right' ? x + width - w : Math.round(x + (width - w) / 2);
+  win.setBounds({ x: left, y: y + Math.round(settings.get('appearance.offsetY') * z), width: w, height: h });
+  win.webContents.setZoomFactor(z);
+}
+
+// Pilule visible ? (désactivée dans les paramètres, ou cachée en plein écran)
+function updateVisibility() {
+  if (!win || win.isDestroyed()) return;
+  const show = settings.get('island.enabled') && !hiddenForFullscreen;
+  if (show && !win.isVisible()) win.showInactive();
+  if (!show && win.isVisible()) win.hide();
+}
+
+function createWindow() {
   win = new BrowserWindow({
     width: WIN_W,
     height: WIN_H,
-    x: Math.round(x + (width - WIN_W) / 2),
-    y: y,
     frame: false,
     transparent: true,
     resizable: false,
@@ -64,11 +94,65 @@ function createWindow() {
   capturing = false;
 
   win.loadFile(path.join(__dirname, 'index.html'));
-  win.once('ready-to-show', () => win.showInactive());
+  win.webContents.on('did-finish-load', placeWindow);
+  win.once('ready-to-show', () => { placeWindow(); updateVisibility(); });
+}
+
+// ---------- Masquer en plein écran ----------
+// media.ps1 envoie l'état de Windows : 2 = appli plein écran, 3 = jeu (Direct3D), 4 = présentation
+let hiddenForFullscreen = false;
+function handleScreenState(fs) {
+  if (!win || win.isDestroyed() || fs === undefined) return;
+  const hide = settings.get('hideFullscreen') && [2, 3, 4].includes(fs);
+  if (hide === hiddenForFullscreen) return;
+  hiddenForFullscreen = hide;
+  log(hide ? '[écran] plein écran détecté : pilule masquée' : '[écran] fin du plein écran');
+  updateVisibility();
+}
+
+// ---------- Fenêtre des paramètres ----------
+function openSettings(section) {
+  if (settingsWin && !settingsWin.isDestroyed()) {
+    if (section) settingsWin.webContents.send('settings:goto', section);
+    settingsWin.show();
+    settingsWin.focus();
+    return;
+  }
+  settingsWin = new BrowserWindow({
+    width: 760,
+    height: 560,
+    resizable: false,
+    maximizable: false,
+    frame: false,
+    backgroundColor: '#1c1c1e',
+    title: 'Paramètres Island',
+    icon: path.join(__dirname, '..', 'assets', 'icon256.png'),
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      partition: 'persist:settings'   // zoom indépendant de la pilule
+    }
+  });
+  settingsWin.loadFile(path.join(__dirname, 'settings.html'), { hash: section || '' });
+  settingsWin.once('ready-to-show', () => settingsWin.show());
+  settingsWin.on('closed', () => { settingsWin = null; });
 }
 
 // ---------- Mises à jour automatiques (via GitHub) ----------
 let updateReady = null;   // version téléchargée, prête à installer
+let updateStatus = 'dev'; // dev | idle | checking | none | downloading | ready | error
+
+function setUpdateStatus(st) {
+  updateStatus = st;
+  broadcast('update:status', st);
+}
+function broadcast(channel, ...args) {
+  for (const w of BrowserWindow.getAllWindows()) {
+    if (!w.isDestroyed()) w.webContents.send(channel, ...args);
+  }
+}
 
 function setupUpdates() {
   if (!app.isPackaged) return;   // pas de mise à jour en mode développement (npm start)
@@ -78,11 +162,14 @@ function setupUpdates() {
   autoUpdater.autoInstallOnAppQuit = true;
   autoUpdater.logger = { info: (m) => log('[maj]', m), warn: (m) => log('[maj]', m), error: (m) => log('[maj] erreur', m), debug: () => {} };
 
-  autoUpdater.on('update-available', (i) => log('[maj] nouvelle version', i.version, ': téléchargement…'));
-  autoUpdater.on('update-not-available', () => log('[maj] Island est à jour'));
-  autoUpdater.on('error', (e) => log('[maj] erreur :', e && e.message));
+  setUpdateStatus('idle');
+  autoUpdater.on('checking-for-update', () => setUpdateStatus('checking'));
+  autoUpdater.on('update-available', (i) => { log('[maj] nouvelle version', i.version, ': téléchargement…'); setUpdateStatus('downloading'); });
+  autoUpdater.on('update-not-available', () => { log('[maj] Island est à jour'); setUpdateStatus('none'); });
+  autoUpdater.on('error', (e) => { log('[maj] erreur :', e && e.message); setUpdateStatus('error'); });
   autoUpdater.on('update-downloaded', (i) => {
     updateReady = i.version;
+    setUpdateStatus('ready');
     log('[maj] version', i.version, 'prête');
     refreshTray();
     if (win && !win.isDestroyed()) win.webContents.send('update:ready', i.version);
@@ -114,20 +201,25 @@ function firstRunStartup() {
 
 // ---------- Icône près de l'horloge ----------
 function createTray() {
-  const icon = nativeImage.createFromPath(path.join(__dirname, '..', 'assets', 'icon32.png'));
+  // Icône claire, avec une version haute résolution pour les écrans à 125-200 %
+  const icon = nativeImage.createFromPath(path.join(__dirname, '..', 'assets', 'tray16.png'));
+  icon.addRepresentation({ scaleFactor: 2, buffer: fs.readFileSync(path.join(__dirname, '..', 'assets', 'tray32.png')) });
   tray = new Tray(icon);
+  tray.on('click', () => tray.popUpContextMenu());
   refreshTray();
 }
 
-function refreshTray() {
-  if (!tray) return;
-  tray.setToolTip('Island ' + app.getVersion() + (updateReady ? ' (mise à jour prête)' : ''));
+function menuItems() {
   const items = [];
   if (updateReady) {
     items.push({ label: `Installer la version ${updateReady} et redémarrer`, click: () => module.exports.installUpdate() });
     items.push({ type: 'separator' });
   }
   items.push(
+    { label: 'Paramètres…', click: () => openSettings() },
+    { label: 'Afficher la pilule', type: 'checkbox', checked: settings.get('island.enabled'),
+      click: (mi) => settings.set('island.enabled', mi.checked) },
+    { type: 'separator' },
     { label: 'Lancer au démarrage de Windows', type: 'checkbox', enabled: app.isPackaged,
       checked: startupEnabled(), click: (mi) => { setStartup(mi.checked); refreshTray(); } },
     { label: 'Rechercher les mises à jour', enabled: app.isPackaged,
@@ -139,8 +231,19 @@ function refreshTray() {
     { type: 'separator' },
     { label: `Quitter Island ${app.getVersion()}`, click: () => app.quit() }
   );
-  tray.setContextMenu(Menu.buildFromTemplate(items));
+  return items;
 }
+
+function refreshTray() {
+  if (!tray) return;
+  tray.setToolTip('Island ' + app.getVersion() + (updateReady ? ' (mise à jour prête)' : ''));
+  tray.setContextMenu(Menu.buildFromTemplate(menuItems()));
+}
+
+// Clic droit sur la pilule : même menu que l'icône
+ipcMain.on('menu:show', () => {
+  if (win && !win.isDestroyed()) Menu.buildFromTemplate(menuItems()).popup({ window: win });
+});
 
 // ---------- Gestion de la souris ----------
 // Les clics traversent la fenêtre transparente, SAUF quand le curseur est sur la pilule
@@ -160,11 +263,15 @@ function setCapture(on) {
 
 function watchCursor() {
   setInterval(() => {
-    if (!win || win.isDestroyed()) return;
+    if (!win || win.isDestroyed() || !win.isVisible()) return;
     const c = screen.getCursorScreenPoint();
     const b = win.getBounds();
     const cx = b.x + b.width / 2;
-    const onPill = c.y >= b.y && c.y <= b.y + pillHeight + 12 && Math.abs(c.x - cx) <= pillWidth / 2 + 4;
+    const z = scale();
+    const pos = settings.get('appearance.position');
+    const pw = (pillWidth + 8) * z;
+    const pl = pos === 'left' ? b.x + 8 * z : pos === 'right' ? b.x + b.width - 8 * z - pw : cx - pw / 2;
+    const onPill = c.y >= b.y && c.y <= b.y + (8 + pillHeight + 4) * z && c.x >= pl && c.x <= pl + pw;
     const inWin = c.x >= b.x && c.x <= b.x + b.width && c.y >= b.y && c.y <= b.y + b.height;
 
     setCapture(rendererOpen || onPill);
@@ -189,6 +296,55 @@ ipcMain.on('island:width', (_e, w, h) => {
   if (Number.isFinite(w)) pillWidth = w;
   if (Number.isFinite(h)) pillHeight = h;
 });
+
+// ---------- Paramètres ----------
+ipcMain.on('settings:getSync', (e) => { e.returnValue = settings.all(); });
+ipcMain.handle('settings:set', (_e, key, value) => settings.set(key, value));
+ipcMain.on('settings:open', (_e, section) => openSettings(section));
+ipcMain.handle('settings:startup', (_e, on) => {
+  if (typeof on === 'boolean') { setStartup(on); refreshTray(); }
+  return { packaged: app.isPackaged, on: startupEnabled() };
+});
+ipcMain.handle('settings:searchPlace', (_e, q) => system.searchPlace(String(q || '')));
+ipcMain.handle('settings:notifApps', () => {
+  const names = new Set(settings.get('notif.muted'));
+  for (const n of (notifs ? notifs.recent() : [])) names.add(n.app);
+  return [...names].sort((a, b) => a.localeCompare(b, 'fr'));
+});
+ipcMain.handle('app:info', () => ({
+  version: app.getVersion(), packaged: app.isPackaged, update: updateStatus, updateReady
+}));
+ipcMain.on('app:action', (_e, action) => {
+  if (action === 'check-updates' && module.exports.checkUpdates) module.exports.checkUpdates();
+  else if (action === 'install-update' && updateReady) module.exports.installUpdate();
+  else if (action === 'open-log' && LOG_FILE) shell.openPath(LOG_FILE);
+  else if (action === 'open-github') shell.openExternal('https://github.com/EROS-99/island/releases');
+  else if (action === 'quit') app.quit();
+  else if (action === 'close-settings' && settingsWin) settingsWin.close();
+  else if (action === 'shelf-clear') shelf.clear().then((l) => broadcast('shelf:changed', l));
+});
+
+// Effets d'un réglage modifié, puis diffusion à toutes les fenêtres
+settings.onChange((key, value, allSettings) => {
+  if (key === 'size') placeWindow();
+  if (key === 'weather.place') system.setPlace(value);
+  if (key === 'shelf.max') shelf.setMax(value);
+  if (key === 'hideFullscreen' && !value && hiddenForFullscreen) handleScreenState(0);
+  if (key === 'island.enabled') { updateVisibility(); refreshTray(); }
+  if (key === 'appearance.position' || key === 'appearance.offsetY') placeWindow();
+  if (key.startsWith('clip.')) {
+    clips.configure({ enabled: settings.get('clip.enabled'), persist: settings.get('clip.persist'), max: settings.get('clip.max') });
+    if (key === 'clip.max') broadcast('clip:changed', clips.list());
+  }
+  broadcast('settings:changed', allSettings, key);
+});
+
+// ---------- Textes copiés ----------
+ipcMain.handle('clip:list', () => clips.list());
+ipcMain.handle('clip:copy', (_e, id) => clips.copy(id));
+ipcMain.on('clip:remove', (_e, id) => clips.remove(id));
+ipcMain.on('clip:clear', () => clips.clear());
+ipcMain.on('clip:add', (_e, text) => clips.add(String(text || '')));
 
 // ---------- Système et météo ----------
 ipcMain.handle('sys:stats', () => system.stats());
@@ -219,6 +375,9 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.whenReady().then(() => {
+    settings.load();
+    system.setPlace(settings.get('weather.place'));
+    shelf.setMax(settings.get('shelf.max'));
     createWindow();
     createTray();
 
@@ -229,6 +388,7 @@ if (!app.requestSingleInstanceLock()) {
     setupUpdates();
 
     media = new MediaBridge((state) => {
+      handleScreenState(state.fs);
       if (win && !win.isDestroyed()) win.webContents.send('media:update', state);
     }, log);
     media.start();
@@ -244,14 +404,35 @@ if (!app.requestSingleInstanceLock()) {
     shelf.init();
     watchCursor();
 
+    // Activités : téléchargements, appareils, réseau
+    const sendActivity = (ev) => { if (win && !win.isDestroyed()) win.webContents.send('activity', ev); };
+    downloads = new DownloadWatcher(app.getPath('downloads'), async (ev) => {
+      if (ev.type === 'done') {
+        log('[téléch.]', ev.kind === 'download' ? 'terminé :' : 'reçu :', ev.name);
+        if (settings.get('activity.addToShelf')) broadcast('shelf:changed', await shelf.add([ev.path]));
+      }
+      sendActivity({ source: 'download', ...ev });
+    }, log);
+    downloads.start();
+
+    devices = new DeviceWatcher((ev) => sendActivity({ source: 'device', ...ev }), log);
+    devices.start();
+
+    // Textes copiés
+    clips.start({
+      enabled: settings.get('clip.enabled'), persist: settings.get('clip.persist'), max: settings.get('clip.max')
+    }, (list) => broadcast('clip:changed', list));
+
     // Recentrer si l'écran change (résolution, 2e écran…)
-    screen.on('display-metrics-changed', () => {
-      if (!win) return;
-      const { x, y, width } = screen.getPrimaryDisplay().bounds;
-      win.setBounds({ x: Math.round(x + (width - WIN_W) / 2), y, width: WIN_W, height: WIN_H });
-    });
+    screen.on('display-metrics-changed', placeWindow);
+
+    // 2e lancement d'Island (raccourci du menu Démarrer…) : on ouvre les paramètres
+    app.on('second-instance', () => openSettings());
   });
 
-  app.on('before-quit', () => { if (media) media.stop(); if (notifs) notifs.stop(); });
+  app.on('before-quit', () => {
+    for (const w of [media, notifs, downloads, devices]) if (w) w.stop();
+    clips.stop();
+  });
   app.on('window-all-closed', () => app.quit());
 }

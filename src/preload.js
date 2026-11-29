@@ -6,6 +6,22 @@ contextBridge.exposeInMainWorld('islandApi', {
 
   onUpdate: (cb) => ipcRenderer.on('update:ready', (_e, v) => cb(v)),
 
+  showMenu: () => ipcRenderer.send('menu:show'),
+
+  // Paramètres
+  getSettings: () => ipcRenderer.sendSync('settings:getSync'),
+  setSetting: (key, value) => ipcRenderer.invoke('settings:set', key, value),
+  onSettings: (cb) => ipcRenderer.on('settings:changed', (_e, all, key) => cb(all, key)),
+  openSettings: (section) => ipcRenderer.send('settings:open', section),
+  onGoto: (cb) => ipcRenderer.on('settings:goto', (_e, section) => cb(section)),
+  startup: (on) => ipcRenderer.invoke('settings:startup', on),
+  searchPlace: (q) => ipcRenderer.invoke('settings:searchPlace', q),
+  notifApps: () => ipcRenderer.invoke('settings:notifApps'),
+  appInfo: () => ipcRenderer.invoke('app:info'),
+  appAction: (action) => ipcRenderer.send('app:action', action),
+  onUpdateStatus: (cb) => ipcRenderer.on('update:status', (_e, st) => cb(st)),
+  onShelfChanged: (cb) => ipcRenderer.on('shelf:changed', (_e, l) => cb(l)),
+
   // Pilule
   setHover: (isOpen) => ipcRenderer.send('island:hover', isOpen),
   setWidth: (w, h) => ipcRenderer.send('island:width', w, h),
@@ -23,6 +39,17 @@ contextBridge.exposeInMainWorld('islandApi', {
   // Notifications
   notifList: () => ipcRenderer.invoke('notif:list'),
   onNotif: (cb) => ipcRenderer.on('notif:new', (_e, n) => cb(n)),
+
+  // Activités en direct (téléchargements, appareils, réseau)
+  onActivity: (cb) => ipcRenderer.on('activity', (_e, ev) => cb(ev)),
+
+  // Textes copiés
+  clipList: () => ipcRenderer.invoke('clip:list'),
+  clipCopy: (id) => ipcRenderer.invoke('clip:copy', id),
+  clipRemove: (id) => ipcRenderer.send('clip:remove', id),
+  clipClear: () => ipcRenderer.send('clip:clear'),
+  clipAdd: (text) => ipcRenderer.send('clip:add', text),
+  onClips: (cb) => ipcRenderer.on('clip:changed', (_e, l) => cb(l)),
 
   // Étagère à fichiers
   pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } },

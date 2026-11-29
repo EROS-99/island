@@ -28,6 +28,8 @@ html, body {
     border-radius .45s ease;
 }
 .island.playing { width: 300px; }
+.island:where(.withdate:not(.music)) { width: 220px; }
+.island:where(.mini) { width: 96px; }
 .island.open { width: 440px; height: 220px; border-radius: 32px; }
 
 /* ---------- Vue réduite ---------- */
@@ -93,10 +95,17 @@ html, body {
 }
 .island.open .expanded { opacity: 1; pointer-events: auto; transition-delay: .15s; }
 
-.tabs { display: flex; gap: 5px; margin-bottom: 12px; }
+.tabs { display: flex; gap: 4px; margin-bottom: 12px; align-items: center; }
+.gear {
+  margin-left: auto; width: 24px; height: 24px; flex: none; border: none; border-radius: 50%;
+  background: none; color: #888; cursor: pointer; display: flex; align-items: center; justify-content: center;
+  transition: color .2s, transform .4s, background .2s;
+}
+.gear:hover { color: #fff; background: #1c1c1e; transform: rotate(60deg); }
+.gear svg { width: 16px; height: 16px; }
 .tab {
   background: #1c1c1e; color: #aaa; border: none; border-radius: 12px;
-  padding: 5px 9px; font: inherit; font-size: 12px; cursor: pointer;
+  padding: 5px 8px; font: inherit; font-size: 11.5px; cursor: pointer;
   transition: background .2s, color .2s; position: relative;
 }
 .tab:hover { color: #fff; }
@@ -176,7 +185,7 @@ html, body {
 
 .shelf-grid {
   display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px;
-  height: 128px; overflow-y: auto; padding: 0 2px;
+  height: 124px; overflow-y: auto; padding: 0 2px;
 }
 .shelf-grid::-webkit-scrollbar { width: 4px; }
 .shelf-grid::-webkit-scrollbar-thumb { background: #333; border-radius: 2px; }
@@ -226,7 +235,7 @@ html, body {
 .island.alerting .c-alert { opacity: 1; }
 .island.alerting .c-idle, .island.alerting .c-music { opacity: 0; }
 .island.alerting:not(.open) { animation: nudge .6s ease 2; }
-@keyframes nudge { 0%, 100% { transform: translateX(-50%) scale(1); } 50% { transform: translateX(-50%) scale(1.06); } }
+@keyframes nudge { 0%, 100% { scale: 1; } 50% { scale: 1.06; } }
 .a-icon { font-size: 16px; flex: none; display: flex; }
 .a-body { display: flex; flex-direction: column; min-width: 0; }
 .a-text { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -408,3 +417,106 @@ html, body {
 .n-body { font-size: 11px; color: #aaa; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .n-empty { position: absolute; inset: 24px 0 0; display: none; align-items: center; justify-content: center; color: #666; font-size: 12px; text-align: center; }
 .notifs.empty .n-empty { display: flex; }
+
+/* ---------- Réglages d'affichage de la pilule fermée ---------- */
+.c-date { font-size: 12px; color: #aaa; display: none; text-transform: capitalize; }
+.island.withdate .c-date { display: inline; }
+.island.no-clock .clock { display: none; }
+.island.no-temp .c-temp { display: none; }
+.island.mini .c-right, .island.mini .c-temp, .island.mini .c-date { display: none; }
+.island.mini .c-idle { justify-content: center; padding: 0 10px; }
+.tab[hidden] { display: none; }
+
+/* ---------- Activité en cours (téléchargement…) ---------- */
+.c-activity {
+  position: absolute; inset: 0; display: flex; align-items: center; gap: 10px;
+  padding: 0 18px 0 12px; opacity: 0; pointer-events: none; transition: opacity .25s;
+}
+.island.activity:not(.alerting):not(.open) { width: 360px; height: 56px; border-radius: 28px; }
+.island.activity:not(.alerting):not(.open) .c-activity { opacity: 1; }
+.island.activity:not(.alerting):not(.open) .c-idle, .island.activity:not(.alerting):not(.open) .c-music { opacity: 0; }
+.island.activity .c-activity .a-sub { display: block; }
+.act-bar {
+  position: absolute; left: 50px; right: 22px; bottom: 7px; height: 3px; border-radius: 2px;
+  background: rgba(255,255,255,.12); overflow: hidden;
+}
+.act-bar i {
+  position: absolute; top: 0; bottom: 0; left: 0; width: 35%; border-radius: 2px;
+  background: linear-gradient(90deg, #0a84ff, #64d2ff);
+  animation: slide 1.3s ease-in-out infinite;
+}
+@keyframes slide { 0% { left: -35%; } 100% { left: 100%; } }
+.island.open .c-activity { opacity: 0 !important; }
+
+/* ---------- Onglet Fichiers : deux sections ---------- */
+.files { width: 100%; height: 100%; display: flex; flex-direction: column; }
+.f-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.f-switch { display: flex; background: #1c1c1e; border-radius: 10px; padding: 2px; gap: 2px; }
+.f-switch button {
+  border: none; background: none; color: #999; font: inherit; font-size: 11px; padding: 3px 9px;
+  border-radius: 8px; cursor: pointer;
+}
+.f-switch button.on { background: #3a3a3c; color: #fff; }
+.f-switch b { font-weight: 600; color: #777; margin-left: 2px; }
+.f-switch button.on b { color: #bbb; }
+.files .shelf, .files .clips { flex: 1; min-height: 0; }
+.files [hidden] { display: none !important; }
+
+.clips { position: relative; }
+.clip-list { list-style: none; height: 124px; overflow-y: auto; padding-right: 2px; }
+.clip-list::-webkit-scrollbar { width: 4px; }
+.clip-list::-webkit-scrollbar-thumb { background: #333; border-radius: 2px; }
+.clip-list li {
+  position: relative; display: flex; gap: 8px; align-items: center; padding: 5px 8px; border-radius: 9px;
+  cursor: pointer; transition: background .15s;
+}
+.clip-list li:hover { background: #1c1c1e; }
+.clip-txt {
+  flex: 1; min-width: 0; font-size: 11.5px; color: #ddd; line-height: 1.3;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word;
+}
+.clip-time { font-size: 9.5px; color: #666; flex: none; }
+.clip-list li.copied .clip-time { color: #30d158; }
+.clip-x {
+  border: none; background: none; color: #666; font-size: 14px; cursor: pointer; visibility: hidden; padding: 0 2px;
+}
+.clip-list li:hover .clip-x { visibility: visible; }
+.clip-x:hover { color: #ff453a; }
+.clip-hint {
+  position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
+  text-align: center; color: #666; font-size: 12px; line-height: 1.5;
+}
+.clips.empty .clip-hint { display: flex; }
+
+/* ---------- Position (à gauche / à droite) ---------- */
+body.pos-left .island { left: 8px; transform: none; }
+body.pos-right .island { left: auto; right: 8px; transform: none; }
+
+/* ---------- Style « verre » (glassmorphism) ---------- */
+.island.glass {
+  background:
+    linear-gradient(135deg, rgba(255,255,255,.16), rgba(255,255,255,.02) 45%, rgba(255,255,255,.07)),
+    rgba(18, 18, 24, var(--glass, .58));
+  border: 1px solid rgba(255,255,255,.2);
+  box-shadow: 0 10px 30px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.28), inset 0 -1px 0 rgba(255,255,255,.05);
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+          backdrop-filter: blur(24px) saturate(170%);
+  text-shadow: 0 1px 2px rgba(0,0,0,.45);
+}
+.island.glass.g-light  { --glass: .38; }
+.island.glass.g-medium { --glass: .58; }
+.island.glass.g-strong { --glass: .78; }
+/* Dans la pilule ouverte, les fonds des blocs deviennent translucides eux aussi */
+.island.glass .tab:not(.active), .island.glass .water, .island.glass .wx, .island.glass .stats, .island.glass .cal,
+.island.glass .f-switch, .island.glass .t-form input, .island.glass .pbtn:not(.primary), .island.glass .preset {
+  background: rgba(255,255,255,.08);
+}
+.island.glass .tab.active { text-shadow: none; }
+
+/* ---------- Emplacement de l'animation d'inactivité ---------- */
+.idle-slot {
+  flex: 1; align-self: stretch; display: flex; align-items: center; justify-content: center;
+  min-width: 0; opacity: 0; transition: opacity .6s ease; pointer-events: none;
+}
+.island.idle .idle-slot { opacity: 1; }
+.island.mini .idle-slot { display: none; }

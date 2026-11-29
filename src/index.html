@@ -11,7 +11,8 @@
     <!-- Vue réduite -->
     <div class="compact">
       <div class="c-idle">
-        <span class="c-left"><span id="clock" class="clock">--:--</span><span id="c-temp" class="c-temp"></span></span>
+        <span class="c-left"><span id="clock" class="clock">--:--</span><span id="c-date" class="c-date"></span><span id="c-temp" class="c-temp"></span></span>
+        <span id="idle-slot" class="idle-slot" aria-hidden="true"></span>
         <span class="c-right">
           <span id="c-timer" class="c-timer"></span>
           <span id="c-shelf" class="c-shelf" title="Fichiers sur l'étagère"></span>
@@ -23,6 +24,11 @@
         <span id="c-line" class="c-line"></span>
         <span id="c-mtimer" class="c-timer"></span>
         <div class="eq"><i></i><i></i><i></i><i></i></div>
+      </div>
+      <div class="c-activity">
+        <span id="act-icon" class="a-icon"></span>
+        <span class="a-body"><span id="act-text" class="a-text"></span><span id="act-sub" class="a-sub"></span></span>
+        <span class="act-bar"><i id="act-fill"></i></span>
       </div>
       <div class="c-alert">
         <span id="a-icon" class="a-icon"></span>
@@ -39,6 +45,9 @@
         <button class="tab" data-tab="todo">Tâches</button>
         <button class="tab" data-tab="system">Système</button>
         <button class="tab" data-tab="notifs">Notifs<b id="n-badge" class="n-badge"></b></button>
+        <button id="open-settings" class="gear" title="Paramètres">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
       </nav>
 
       <section class="panel active" data-panel="music">
@@ -77,15 +86,24 @@
       </section>
 
       <section class="panel" data-panel="files">
-        <div id="shelf" class="shelf empty">
-          <div class="shelf-head">
-            <span id="shelf-count">Étagère</span>
-            <button id="shelf-clear" class="link">Tout retirer</button>
+        <div class="files">
+          <div class="f-head">
+            <div class="f-switch">
+              <button data-view="shelf" class="on">📎 Fichiers <b id="f-n-shelf">0</b></button>
+              <button data-view="clips">📋 Textes copiés <b id="f-n-clips">0</b></button>
+            </div>
+            <button id="f-clear" class="link">Tout retirer</button>
           </div>
-          <div id="shelf-grid" class="shelf-grid"></div>
-          <div class="shelf-hint">
-            <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v3h16v-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            <span>Glisse des fichiers sur la pilule</span>
+          <div id="shelf" class="shelf empty">
+            <div id="shelf-grid" class="shelf-grid"></div>
+            <div class="shelf-hint">
+              <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v3h16v-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span>Glisse des fichiers sur la pilule</span>
+            </div>
+          </div>
+          <div id="clips" class="clips empty" hidden>
+            <ul id="clip-list" class="clip-list"></ul>
+            <p class="clip-hint">Copie du texte (Ctrl+C) : il apparaîtra ici.<br>Clic sur un texte = le recopier.</p>
           </div>
         </div>
       </section>
@@ -177,6 +195,7 @@
       </section>
     </div>
   </div>
+  <script src="idle.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>
