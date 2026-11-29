@@ -3,8 +3,7 @@ const { app, shell } = require('electron');
 const fs = require('fs');
 const path = require('path');
 
-let MAX_ITEMS = 30;
-const setMax = (n) => { if (Number.isFinite(n) && n > 0) MAX_ITEMS = n; };
+const MAX_ITEMS = 30;
 let items = [];             // [{ path, name }]
 const icons = new Map();    // chemin -> nativeImage
 
@@ -71,4 +70,4 @@ const open = (p) => has(p) && shell.openPath(p);
 const reveal = (p) => has(p) && shell.showItemInFolder(p);
 const iconFor = (p) => icons.get(p) || null;
 
-module.exports = { init, list, add, remove, clear, open, reveal, has, iconFor, setMax };
+module.exports = { init, list, add, remove, clear, open, reveal, has, iconFor };

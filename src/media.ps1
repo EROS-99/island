@@ -52,14 +52,6 @@ function Get-Thumb($props) {
   }
 }
 
-# État "plein écran" de Windows (jeu, vidéo F11, diaporama…)
-try {
-  Add-Type -Namespace Island -Name Shell -MemberDefinition '[DllImport("shell32.dll")] public static extern int SHQueryUserNotificationState(out int state);'
-} catch { }
-function Get-ScreenState {
-  try { $st = 0; [void][Island.Shell]::SHQueryUserNotificationState([ref]$st); return $st } catch { return 0 }
-}
-
 function Write-Json($obj) {
   [Console]::Out.WriteLine(($obj | ConvertTo-Json -Compress))
   [Console]::Out.Flush()
@@ -100,11 +92,10 @@ while ($true) {
   # --- État de la musique (toutes les ~500 ms) ---
   if ($tick -le 0) {
     $tick = 5
-    $fs = Get-ScreenState
     try {
       $s = $mgr.GetCurrentSession()
       if ($null -eq $s) {
-        Write-Json @{ active = $false; fs = $fs }
+        Write-Json @{ active = $false }
       } else {
         $p  = Await ($s.TryGetMediaPropertiesAsync()) $PropsType
         $pb = $s.GetPlaybackInfo()
@@ -122,7 +113,6 @@ while ($true) {
           position = $tl.Position.TotalSeconds
           duration = $tl.EndTime.TotalSeconds
           updated  = $tl.LastUpdatedTime.ToUnixTimeMilliseconds()
-          fs       = $fs
         }
 
         # Nouveau morceau : on surveille la pochette. Les navigateurs envoient d'abord
@@ -138,7 +128,7 @@ while ($true) {
         Write-Json $o
       }
     } catch {
-      Write-Json @{ active = $false; fs = $fs; error = $_.Exception.Message }
+      Write-Json @{ active = $false; error = $_.Exception.Message }
     }
   }
   $tick--

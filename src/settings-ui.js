@@ -17,12 +17,18 @@ const ICON = {
   drop: '<path d="M12 2.7 6.3 8.4a8 8 0 1 0 11.4 0z"/>',
   clip: '<path d="m21.4 11-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
-  info: '<circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/>'
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/>',
+  bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
+  brush: '<path d="M18.4 2.6a2 2 0 0 1 2.9 2.9L11 15.8 8.2 13z"/><path d="M7 14.5c-2 0-3.5 1.6-3.5 3.5 0 1.2-.8 2-2 2 1 1 2.4 1.5 3.8 1.5A4.2 4.2 0 0 0 9.5 17z"/>'
 };
 
 // ---------- Description des pages ----------
 const SECTIONS = [
   { id: 'general', label: 'Général', icon: 'gear', color: '#8e8e93', groups: [
+    { title: 'Dynamic Island', rows: [
+      { type: 'toggle', key: 'island.enabled', label: 'Afficher la pilule',
+        desc: 'Désactivée, Island reste ouvert près de l\'horloge (paramètres, mises à jour)' }
+    ] },
     { title: 'Démarrage', rows: [
       { type: 'startup', label: 'Lancer avec Windows', desc: "Island s'ouvre tout seul à l'allumage du PC" }
     ] },
@@ -34,16 +40,46 @@ const SECTIONS = [
     ] }
   ] },
 
-  { id: 'pill', label: 'Pilule', icon: 'pill', color: '#5e5ce6', groups: [
+  { id: 'pill', label: 'Apparence', icon: 'brush', color: '#5e5ce6', groups: [
+    { rows: [{ type: 'preview' }] },
+    { title: 'Style', rows: [
+      { type: 'segment', key: 'appearance.style', label: 'Style de la pilule',
+        options: [['black', 'Noir'], ['glass', 'Verre']] },
+      { type: 'segment', key: 'appearance.glass', label: 'Opacité du verre', when: (S) => S['appearance.style'] === 'glass',
+        options: [['light', 'Léger'], ['medium', 'Moyen'], ['strong', 'Fort']] }
+    ], desc: 'Verre : pilule translucide avec reflets. Windows ne permet pas de flouter le bureau derrière une fenêtre en forme de pilule.' },
+    { title: 'Position', rows: [
+      { type: 'segment', key: 'appearance.position', label: 'Emplacement',
+        options: [['left', 'En haut à gauche'], ['center', 'Au centre'], ['right', 'À droite']] },
+      { type: 'stepper', key: 'appearance.offsetY', label: 'Décalage depuis le haut', min: 0, max: 80, step: 4, unit: 'px' }
+    ] },
     { title: 'Taille', rows: [
       { type: 'segment', key: 'size', col: true, label: 'Taille de la pilule', desc: 'Appliquée tout de suite',
         options: [['auto', 'Auto'], [1, '100 %'], [1.15, '115 %'], [1.3, '130 %'], [1.5, '150 %']] }
     ] },
-    { title: 'Pilule fermée', rows: [
-      { type: 'toggle', key: 'minimal', label: 'Pilule minimale', desc: 'Toute petite quand rien ne joue' },
+    { title: 'Informations dans la pilule fermée', rows: [
       { type: 'toggle', key: 'showClock', label: 'Heure' },
       { type: 'toggle', key: 'showDate', label: 'Date', desc: 'Par exemple « Dim 29 »' },
-      { type: 'toggle', key: 'showTemp', label: 'Température', desc: 'Météo de la ville choisie' }
+      { type: 'toggle', key: 'showTemp', label: 'Température', desc: 'Avec l\'icône météo de la ville choisie' },
+      { type: 'toggle', key: 'minimal', label: 'Pilule minimale', desc: 'Toute petite quand rien ne joue' }
+    ] },
+    { title: 'Inactivité', rows: [
+      { type: 'toggle', key: 'idle.anim', label: 'Animation d\'inactivité', desc: 'Quand rien ne se passe (animation provisoire)' },
+      { type: 'segment', key: 'idle.delay', label: 'Après', when: (S) => S['idle.anim'],
+        options: [[30, '30 s'], [60, '1 min'], [300, '5 min']] }
+    ] }
+  ] },
+
+  { id: 'activity', label: 'Activités', icon: 'bolt', color: '#ff9f0a', groups: [
+    { title: 'Fichiers', rows: [
+      { type: 'toggle', key: 'activity.downloads', label: 'Téléchargements', desc: 'Progression (taille, vitesse) puis « terminé »' },
+      { type: 'toggle', key: 'activity.received', label: 'Fichiers reçus', desc: 'Nouveau fichier dans Téléchargements (partage, Bluetooth…)' },
+      { type: 'toggle', key: 'activity.addToShelf', label: 'Ajouter à l\'étagère', desc: 'Les fichiers téléchargés ou reçus vont aussi dans l\'onglet Fichiers' }
+    ] },
+    { title: 'Appareils et réseau', rows: [
+      { type: 'toggle', key: 'activity.power', label: 'Chargeur', desc: 'Branché / débranché, avec le niveau de batterie' },
+      { type: 'toggle', key: 'activity.devices', label: 'Appareils', desc: 'Clé USB, écouteurs, AirPods, souris, téléphone…' },
+      { type: 'toggle', key: 'activity.network', label: 'Réseau', desc: 'Connexion à un Wi-Fi ou à un câble Ethernet' }
     ] }
   ] },
 
@@ -106,11 +142,16 @@ const SECTIONS = [
     ] }
   ] },
 
-  { id: 'shelf', label: 'Étagère', icon: 'clip', color: '#ff9f0a', groups: [
-    { title: 'Capacité', rows: [
+  { id: 'shelf', label: 'Fichiers et textes', icon: 'clip', color: '#ff9f0a', groups: [
+    { title: 'Textes copiés', rows: [
+      { type: 'toggle', key: 'clip.enabled', label: 'Garder les textes copiés', desc: 'Ctrl+C : le texte apparaît dans l\'onglet Fichiers' },
+      { type: 'toggle', key: 'clip.persist', label: 'Garder après redémarrage', desc: 'Sinon, la liste est vidée quand Island se ferme' },
+      { type: 'segment', key: 'clip.max', label: 'Textes au maximum', options: [[10, '10'], [30, '30'], [50, '50']] }
+    ], desc: 'Les mots de passe copiés depuis un gestionnaire (Bitwarden, KeePass, 1Password…) ne sont jamais gardés.' },
+    { title: 'Fichiers', rows: [
       { type: 'segment', key: 'shelf.max', label: 'Fichiers au maximum', options: [[10, '10'], [20, '20'], [30, '30'], [50, '50']] }
     ] },
-    { title: 'Contenu', rows: [
+    { title: 'Étagère', rows: [
       { type: 'button', label: 'Vider l\'étagère', desc: 'Les fichiers ne sont pas supprimés de ton PC', text: 'Tout retirer', action: 'shelf-clear', danger: true }
     ] }
   ] },
@@ -296,6 +337,27 @@ const builders = {
     return wrap;
   },
 
+  preview() {
+    const box = el('div', 'preview');
+    const pill = el('div', 'pv-pill');
+    const glass = S['appearance.style'] === 'glass';
+    pill.classList.toggle('glass', glass);
+    pill.classList.add('g-' + S['appearance.glass']);
+    const parts = [];
+    const now = new Date();
+    if (S.showClock) parts.push(['b', now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })]);
+    if (S.showDate && !S.minimal) parts.push(['span', now.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric' }).replace('.', '')]);
+    if (S.showTemp && !S.minimal) parts.push(['span', '☀️ 31°']);
+    const left = el('span', 'pv-left');
+    for (const [tag, txt] of parts) left.appendChild(el(tag, '', txt));
+    pill.appendChild(left);
+    if (!S.minimal) pill.appendChild(el('i', 'pv-dot'));
+    else pill.classList.add('mini');
+    box.classList.add('pos-' + S['appearance.position']);
+    box.appendChild(pill);
+    return box;
+  },
+
   about() {
     const box = el('div', 'about');
     const logo = el('img', 'logo');
@@ -367,7 +429,10 @@ function renderPage() {
     const group = el('div', 'group');
     if (g.title) group.appendChild(el('div', 'group-title', g.title));
     const card = el('div', 'card');
-    for (const r of g.rows) card.appendChild(builders[r.type](r));
+    for (const r of g.rows) {
+      if (r.when && !r.when(S)) continue;
+      card.appendChild(builders[r.type](r));
+    }
     group.appendChild(card);
     if (g.desc) group.appendChild(el('div', 'group-desc', g.desc));
     body.appendChild(group);

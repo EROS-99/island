@@ -5,6 +5,30 @@ const fs = require('fs');
 const path = require('path');
 
 const DEFAULTS = {
+  // Pilule active ou non
+  'island.enabled': true,
+
+  // Apparence
+  'appearance.position': 'center',   // center | left | right
+  'appearance.offsetY': 0,           // décalage depuis le haut (px)
+  'appearance.style': 'black',       // black | glass
+  'appearance.glass': 'medium',      // light | medium | strong (opacité du verre)
+  'idle.anim': true,                 // animation quand rien ne se passe
+  'idle.delay': 60,                  // secondes avant l'animation
+
+  // Activités en direct
+  'activity.downloads': true,
+  'activity.received': true,
+  'activity.addToShelf': false,
+  'activity.power': true,
+  'activity.devices': true,
+  'activity.network': true,
+
+  // Textes copiés
+  'clip.enabled': true,
+  'clip.persist': false,
+  'clip.max': 30,
+
   // Général
   'size': 'auto',              // 'auto' | 1 | 1.15 | 1.3 | 1.5
   'minimal': false,            // petite pilule quand rien ne se passe
@@ -74,11 +98,20 @@ function save() {
   try { fs.writeFileSync(file(), JSON.stringify(data, null, 2)); } catch { }
 }
 
+// Valeurs possibles pour les réglages à choix
+const ENUMS = {
+  'appearance.position': ['center', 'left', 'right'],
+  'appearance.style': ['black', 'glass'],
+  'appearance.glass': ['light', 'medium', 'strong']
+};
+
 // La valeur doit avoir le même type que la valeur par défaut
 function valid(key, value) {
   const def = DEFAULTS[key];
   if (def === undefined) return false;
+  if (ENUMS[key]) return ENUMS[key].includes(value);
   if (key === 'size') return value === 'auto' || [1, 1.15, 1.3, 1.5].includes(value);
+  if (key === 'appearance.offsetY') return Number.isFinite(value) && value >= 0 && value <= 80;
   if (Array.isArray(def)) return Array.isArray(value) && value.every((v) => typeof v === 'string');
   if (def && typeof def === 'object') {
     return value && typeof value.name === 'string' && Number.isFinite(value.lat) && Number.isFinite(value.lon);
