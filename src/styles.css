@@ -572,3 +572,11 @@ body.pos-right .island { left: auto; right: 8px; transform: none; }
 /* Alerte courte (Verr. Maj, copie) : petite et discrète */
 .island.alerting.small-alert { width: 230px; }
 .island.small-alert:not(.open) { animation: none; }
+
+/* Pendant une alerte ou une activité, rien d'autre ne doit apparaître derrière (heure, date, musique) */
+.island.alerting .c-idle, .island.alerting .c-music,
+.island.activity:not(.alerting):not(.open) .c-idle, .island.activity:not(.alerting):not(.open) .c-music {
+  opacity: 0 !important;
+  transition-duration: .12s;
+}
+.island.alerting .c-activity { opacity: 0 !important; }
