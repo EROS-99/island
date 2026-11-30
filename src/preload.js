@@ -43,6 +43,13 @@ contextBridge.exposeInMainWorld('islandApi', {
   // Activités en direct (téléchargements, appareils, réseau)
   onActivity: (cb) => ipcRenderer.on('activity', (_e, ev) => cb(ev)),
 
+  // Fond d'inactivité
+  idlePickImage: () => ipcRenderer.invoke('idle:pickImage'),
+  idleImage: () => ipcRenderer.invoke('idle:image'),
+  idleClearImage: () => ipcRenderer.send('idle:clearImage'),
+  idleTest: () => ipcRenderer.send('idle:test'),
+  onIdleTest: (cb) => ipcRenderer.on('idle:test', () => cb()),
+
   // Textes copiés
   clipList: () => ipcRenderer.invoke('clip:list'),
   clipCopy: (id) => ipcRenderer.invoke('clip:copy', id),

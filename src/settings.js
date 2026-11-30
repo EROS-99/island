@@ -15,6 +15,8 @@ const DEFAULTS = {
   'appearance.glass': 'medium',      // light | medium | strong (opacité du verre)
   'idle.anim': true,                 // animation quand rien ne se passe
   'idle.delay': 60,                  // secondes avant l'animation
+  'idle.image': '',                  // image de fond (copiée dans le dossier d'Island)
+  'idle.weather': true,              // effets météo par-dessus (pluie, nuages, soleil, étoiles)
 
   // Activités en direct
   'activity.downloads': true,

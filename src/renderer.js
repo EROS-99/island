@@ -662,6 +662,7 @@ const wxInfo = (code, day = true) => {
   return { label: w[1], icon: day ? w[2] : w[3] };
 };
 
+let lastWeather = null;
 async function refreshWeather() {
   const w = await api.weather().catch(() => null);
   if (!w || w.error) {
@@ -675,6 +676,8 @@ async function refreshWeather() {
   $('wx-desc').title = w.place;
   $('wx-meta').textContent = `${w.place} · ressenti ${Math.round(w.feels)}°\n💧 ${w.humidity}%   💨 ${Math.round(w.wind)} km/h`;
   $('c-temp').textContent = now.icon + ' ' + Math.round(w.temp) + '°';
+  lastWeather = { code: w.code, day: w.day };
+  if (idleOn && window.IslandIdle) window.IslandIdle.update({ weather: lastWeather });
 
   const box = $('wx-days');
   box.textContent = '';
@@ -1023,22 +1026,43 @@ function applyAppearance() {
 api.onSettings(() => applyAppearance());
 applyAppearance();
 
-// ================= Inactivité =================
+// ================= Inactivité : fond animé (image + météo) =================
 let lastBusy = Date.now();
 let idleOn = false;
+let forceIdle = false;          // « Tester maintenant » depuis les paramètres
+let idleImage = null;
+
+async function loadIdleImage() {
+  try { idleImage = await api.idleImage(); } catch { idleImage = null; }
+  if (idleOn && window.IslandIdle) window.IslandIdle.update({ image: idleImage });
+}
+loadIdleImage();
+api.onSettings((all, key) => {
+  if (key === 'idle.image') loadIdleImage();
+  if (key === 'idle.weather' && idleOn && window.IslandIdle) window.IslandIdle.update({ effects: all['idle.weather'] });
+});
+api.onIdleTest(() => { forceIdle = true; lastBusy = 0; });
+
 function idleTick() {
   const c = pill.classList;
   const busy = c.contains('open') || c.contains('music') || c.contains('alerting') || c.contains('activity')
     || $('c-timer').classList.contains('on');
+  if (busy) forceIdle = false;
   if (busy || !S['idle.anim']) lastBusy = Date.now();
-  const shouldIdle = Date.now() - lastBusy >= S['idle.delay'] * 1000;
+  const shouldIdle = forceIdle ? !busy : Date.now() - lastBusy >= S['idle.delay'] * 1000;
   if (shouldIdle !== idleOn) {
     idleOn = shouldIdle;
     c.toggle('idle', idleOn);
+    c.toggle('has-bg', idleOn);
     try {
-      if (idleOn) window.IslandIdle && window.IslandIdle.start($('idle-slot'));
-      else window.IslandIdle && window.IslandIdle.stop($('idle-slot'));
+      if (idleOn) {
+        window.IslandIdle.start({
+          slot: $('idle-slot'), bg: $('idle-bg'), image: idleImage, weather: lastWeather, effects: S['idle.weather']
+        });
+      } else {
+        window.IslandIdle.stop();
+      }
     } catch (e) { api.log('[inactivité] ' + e.message); }
   }
 }
-setInterval(idleTick, 1000);
+setInterval(idleTick, 500);

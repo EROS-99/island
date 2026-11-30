@@ -1,5 +1,5 @@
 // Processus principal : crée la fenêtre transparente en haut de l'écran
-const { app, BrowserWindow, screen, ipcMain, Tray, Menu, nativeImage, shell } = require('electron');
+const { app, BrowserWindow, screen, ipcMain, Tray, Menu, nativeImage, shell, dialog } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { MediaBridge } = require('./media');
@@ -338,6 +338,45 @@ settings.onChange((key, value, allSettings) => {
   }
   broadcast('settings:changed', allSettings, key);
 });
+
+// ---------- Image de fond (inactivité) ----------
+// L'image choisie est copiée dans %APPDATA%\island\idle : elle reste même si l'originale est déplacée.
+const IDLE_DIR = () => path.join(app.getPath('userData'), 'idle');
+
+ipcMain.handle('idle:pickImage', async () => {
+  const res = await dialog.showOpenDialog(settingsWin || win, {
+    title: 'Image de fond de la pilule',
+    properties: ['openFile'],
+    filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif'] }]
+  });
+  if (res.canceled || !res.filePaths[0]) return false;
+  const src = res.filePaths[0];
+  const img = nativeImage.createFromPath(src);
+  if (img.isEmpty()) return false;
+  // Réduite à 1200 px de large : plus légère, et largement assez pour la pilule
+  const small = img.getSize().width > 1200 ? img.resize({ width: 1200, quality: 'good' }) : img;
+  fs.mkdirSync(IDLE_DIR(), { recursive: true });
+  for (const f of fs.readdirSync(IDLE_DIR())) { try { fs.unlinkSync(path.join(IDLE_DIR(), f)); } catch { } }
+  const dest = path.join(IDLE_DIR(), `fond-${Date.now()}.jpg`);
+  fs.writeFileSync(dest, small.toJPEG(88));
+  settings.set('idle.image', dest);
+  return true;
+});
+
+ipcMain.handle('idle:image', () => {
+  const p = settings.get('idle.image');
+  // Seulement une image rangée par Island lui-même
+  if (!p || path.dirname(p) !== IDLE_DIR() || !fs.existsSync(p)) return null;
+  return 'data:image/jpeg;base64,' + fs.readFileSync(p).toString('base64');
+});
+
+ipcMain.on('idle:clearImage', () => {
+  const p = settings.get('idle.image');
+  if (p && path.dirname(p) === IDLE_DIR()) { try { fs.unlinkSync(p); } catch { } }
+  settings.set('idle.image', '');
+});
+
+ipcMain.on('idle:test', () => { if (win && !win.isDestroyed()) win.webContents.send('idle:test'); });
 
 // ---------- Textes copiés ----------
 ipcMain.handle('clip:list', () => clips.list());

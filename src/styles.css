@@ -30,6 +30,7 @@ html, body {
 .island.playing { width: 300px; }
 .island:where(.withdate:not(.music)) { width: 220px; }
 .island:where(.mini) { width: 96px; }
+.island:where(.idle) { width: 260px; }
 .island.open { width: 440px; height: 220px; border-radius: 32px; }
 
 /* ---------- Vue réduite ---------- */
@@ -519,4 +520,33 @@ body.pos-right .island { left: auto; right: 8px; transform: none; }
   min-width: 0; opacity: 0; transition: opacity .6s ease; pointer-events: none;
 }
 .island.idle .idle-slot { opacity: 1; }
-.island.mini .idle-slot { display: none; }
+/* Pilule minimale : l'animation d'inactivité s'affiche quand même (la pilule s'élargit un peu) */
+.island.mini:not(.idle) .idle-slot { display: none; }
+.island.mini.idle .c-idle { justify-content: space-between; padding: 0 14px; gap: 10px; }
+
+/* ---------- Fond animé d'inactivité ---------- */
+.idle-bg {
+  position: absolute; inset: 0; border-radius: inherit; overflow: hidden;
+  opacity: 0; transition: opacity .8s ease; pointer-events: none; z-index: 0;
+}
+.idle-bg.on { opacity: 1; }
+.island.open .idle-bg { opacity: 0; }
+.compact, .expanded { z-index: 1; }
+.idle-img {
+  position: absolute; inset: -18%; width: 136%; height: 136%; object-fit: cover;
+  animation: kenburns 26s ease-in-out infinite alternate;
+}
+@keyframes kenburns {
+  0%   { transform: scale(1) translate(0, 0); }
+  50%  { transform: scale(1.12) translate(-4%, 3%); }
+  100% { transform: scale(1.2) translate(4%, -2%); }
+}
+.idle-shade { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(0,0,0,.45), rgba(0,0,0,.15) 45%, rgba(0,0,0,.4)); }
+.idle-fx { position: absolute; inset: 0; width: 100%; height: 100%; }
+.island.idle .c-idle { text-shadow: 0 1px 3px rgba(0,0,0,.75); }
+.island.idle .c-temp, .island.idle .c-date { color: #eee; }
+/* Avec le fond, les trois points provisoires ne servent plus */
+.island.idle.has-bg .idle-slot { opacity: 0; }
+/* Pilule minimale inactive : l'heure et la météo restent visibles sur le fond */
+.island.mini.idle:not(.no-temp) .c-temp { display: inline; }
+.idle-bg.night .idle-shade { background: linear-gradient(90deg, rgba(4,10,30,.7), rgba(4,10,30,.45) 45%, rgba(4,10,30,.65)); }

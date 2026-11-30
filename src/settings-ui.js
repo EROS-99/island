@@ -63,10 +63,14 @@ const SECTIONS = [
       { type: 'toggle', key: 'showTemp', label: 'Température', desc: 'Avec l\'icône météo de la ville choisie' },
       { type: 'toggle', key: 'minimal', label: 'Pilule minimale', desc: 'Toute petite quand rien ne joue' }
     ] },
-    { title: 'Inactivité', rows: [
-      { type: 'toggle', key: 'idle.anim', label: 'Animation d\'inactivité', desc: 'Quand rien ne se passe (animation provisoire)' },
+    { title: 'Fond animé d\'inactivité', rows: [
+      { type: 'toggle', key: 'idle.anim', label: 'Fond animé', desc: 'Quand rien ne se passe, la pilule s\'élargit et montre ton image' },
+      { type: 'idleImage', when: (S) => S['idle.anim'] },
+      { type: 'toggle', key: 'idle.weather', label: 'Météo par-dessus', when: (S) => S['idle.anim'],
+        desc: 'Pluie, orage, nuages, soleil ou étoiles selon la vraie météo' },
       { type: 'segment', key: 'idle.delay', label: 'Après', when: (S) => S['idle.anim'],
-        options: [[30, '30 s'], [60, '1 min'], [300, '5 min']] }
+        options: [[30, '30 s'], [60, '1 min'], [300, '5 min']] },
+      { type: 'idleTest', when: (S) => S['idle.anim'] }
     ] }
   ] },
 
@@ -335,6 +339,35 @@ const builders = {
     });
     wrap.appendChild(row);
     return wrap;
+  },
+
+  idleImage() {
+    const row = el('div', 'row');
+    const thumb = el('div', 'idle-thumb');
+    row.appendChild(thumb);
+    row.appendChild(labelBox('Image de fond', S['idle.image'] ? 'Elle zoome et glisse lentement' : 'Aucune : un ciel qui suit l\'heure'));
+    const pick = el('button', 'btn primary', S['idle.image'] ? 'Changer…' : 'Choisir une image…');
+    pick.addEventListener('click', async () => { if (await api.idlePickImage()) toast('Image enregistrée'); });
+    row.appendChild(pick);
+    if (S['idle.image']) {
+      const rm = el('button', 'btn', 'Retirer');
+      rm.addEventListener('click', () => api.idleClearImage());
+      row.appendChild(rm);
+    }
+    api.idleImage().then((src) => {
+      if (src) thumb.style.backgroundImage = `url("${src}")`;
+      else thumb.classList.add('sky');
+    });
+    return row;
+  },
+
+  idleTest() {
+    const row = el('div', 'row');
+    row.appendChild(labelBox('Voir le résultat', 'Montre le fond tout de suite (passe la souris sur la pilule pour l\'arrêter)'));
+    const b = el('button', 'btn', 'Tester maintenant');
+    b.addEventListener('click', () => { api.idleTest(); toast('Regarde la pilule'); });
+    row.appendChild(b);
+    return row;
   },
 
   preview() {
