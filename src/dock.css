@@ -59,3 +59,27 @@ body.acrylic .dock { background: rgba(20, 20, 28, .25); border-color: rgba(255,2
 /* Glisser pour réordonner / déposer une appli */
 .cell.dragging { opacity: .35; }
 .dock.drop { border-color: #64d2ff; }
+
+/* ---------- Zone système (remplace celle de la barre Windows) ---------- */
+.sys-only { display: none !important; }
+body.replace .sys-only { display: flex !important; }
+body.replace .sep.sys-only { display: block !important; }
+.sys { align-items: center; gap: 2px; }
+.sbtn {
+  height: calc(var(--cell) * .82); min-width: calc(var(--cell) * .7); padding: 0 8px; border: none; border-radius: 10px;
+  background: transparent; color: #f2f2f7; cursor: pointer; display: flex; align-items: center; gap: 6px;
+  transition: background .15s;
+}
+.sbtn:hover { background: rgba(255,255,255,.12); }
+.sbtn svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.sbtn svg[hidden] { display: none; }
+.bat span { font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sbtn { white-space: nowrap; flex: none; }
+.bat svg { width: 22px; }
+.bat.low { color: #ff6961; }
+.bat.charging #bat-fill { fill: #30d158; }
+.clock { flex-direction: column; justify-content: center; gap: 0; line-height: 1.15; padding: 0 10px; }
+.clock b { font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.clock small { font-size: 11px; color: #c7c7cc; }
+.desk { width: 6px; align-self: stretch; margin: 8px -4px 8px 4px; border: none; border-left: 1px solid rgba(255,255,255,.2); background: transparent; cursor: pointer; }
+.desk:hover { background: rgba(255,255,255,.15); border-radius: 3px; }

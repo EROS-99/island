@@ -78,7 +78,7 @@ const SECTIONS = [
 
   { id: 'dock', label: 'Barre des tâches', icon: 'dock', color: '#30b0c7', groups: [
     { title: 'Dock Island', rows: [
-      { type: 'toggle', key: 'dock.enabled', label: 'Afficher le dock', desc: 'Barre en verre, flottante et arrondie, avec tes applis' }
+      { type: 'toggle', key: 'dock.enabled', label: 'Afficher le dock', desc: 'Remplace la barre des tâches : en verre, flottante et arrondie' }
     ], desc: 'Clic : ouvrir l\'appli, ou passer à sa fenêtre (re-clic = réduire). Clic droit : fenêtres, épingler, fermer. Glisse les icônes pour les réordonner, ou dépose un .exe / raccourci pour l\'ajouter.' },
     { title: 'Style', rows: [
       { type: 'segment', key: 'dock.style', label: 'Effet', options: [['glass', 'Verre Island'], ['acrylic', 'Flou réel (Windows 11)']] },
@@ -86,8 +86,8 @@ const SECTIONS = [
       { type: 'stepper', key: 'dock.margin', label: 'Écart avec le bas', min: 0, max: 40, step: 2, unit: 'px' }
     ], when: (S) => S['dock.enabled'] },
     { title: 'Barre des tâches de Windows', rows: [
-      { type: 'toggle', key: 'dock.hideWindowsTaskbar', label: 'Masquer la barre Windows',
-        desc: 'Elle réapparaît quand la souris touche le bas de l\'écran (Wi-Fi, son, notifications). Remise comme avant quand Island se ferme.' }
+      { type: 'toggle', key: 'dock.replace', label: 'Remplacer la barre Windows',
+        desc: 'La barre Windows est cachée, le dock prend sa place. Le bouton ⌃ du dock la montre quelques secondes (icônes cachées). Elle est remise comme avant quand Island se ferme.' }
     ], when: (S) => S['dock.enabled'] },
     { title: 'Applis', rows: [
       { type: 'action', label: 'Ajouter une appli', desc: 'Choisis un programme (.exe) ou un raccourci', text: 'Ajouter…', run: () => api.dockAddPin() },

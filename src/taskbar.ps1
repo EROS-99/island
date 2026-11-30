@@ -7,8 +7,11 @@ param([int]$ParentPid = 0)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
 
-Add-Type -Language CSharp -TypeDefinition @'
+Add-Type -Language CSharp -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -46,6 +49,40 @@ namespace IslandDock {
     }
     [DllImport("shell32.dll")] static extern IntPtr SHAppBarMessage(uint msg, ref APPBARDATA data);
     [DllImport("user32.dll")] static extern IntPtr FindWindow(string cls, string title);
+    [DllImport("user32.dll")] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
+    [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr h, uint msg, IntPtr w, IntPtr l, uint flags, uint timeout, out IntPtr result);
+    [DllImport("user32.dll", EntryPoint = "GetClassLongPtr")] static extern IntPtr GetClassLongPtr(IntPtr h, int idx);
+
+    // Icône d'une fenêtre (celle qu'affiche la barre Windows), en PNG base64
+    public static string IconPng(long hwnd) {
+      IntPtr h = new IntPtr(hwnd), ic;
+      SendMessageTimeout(h, 0x7F, new IntPtr(1), IntPtr.Zero, 2, 150, out ic);          // WM_GETICON, ICON_BIG
+      if (ic == IntPtr.Zero) SendMessageTimeout(h, 0x7F, new IntPtr(2), IntPtr.Zero, 2, 150, out ic);   // ICON_SMALL2
+      if (ic == IntPtr.Zero) ic = GetClassLongPtr(h, -14);                                 // GCLP_HICON
+      if (ic == IntPtr.Zero) return "";
+      try {
+        using (var bmp = Icon.FromHandle(ic).ToBitmap())
+        using (var ms = new MemoryStream()) { bmp.Save(ms, ImageFormat.Png); return Convert.ToBase64String(ms.ToArray()); }
+      } catch { return ""; }
+    }
+
+    // Barres des tâches de Windows (écran principal + autres écrans)
+    static List<IntPtr> Trays() {
+      var l = new List<IntPtr>();
+      IntPtr t = FindWindow("Shell_TrayWnd", null);
+      if (t != IntPtr.Zero) l.Add(t);
+      IntPtr s = IntPtr.Zero;
+      while ((s = FindWindowEx(IntPtr.Zero, s, "Shell_SecondaryTrayWnd", null)) != IntPtr.Zero) l.Add(s);
+      return l;
+    }
+    public static bool TrayVisible() { foreach (var t in Trays()) if (IsWindowVisible(t)) return true; return false; }
+    public static void ShowTray(bool show) { foreach (var t in Trays()) ShowWindow(t, show ? 5 : 0); }
+
+    // Raccourci clavier (ex. Windows + A)
+    public static void Keys(byte[] vks) {
+      foreach (var k in vks) keybd_event(k, 0, 0, UIntPtr.Zero);
+      for (int i = vks.Length - 1; i >= 0; i--) keybd_event(vks[i], 0, 2, UIntPtr.Zero);
+    }
 
     static string ExePath(int pid) {
       IntPtr p = OpenProcess(0x1000, false, pid);   // PROCESS_QUERY_LIMITED_INFORMATION
@@ -132,7 +169,12 @@ function Write-Json($obj) {
 # État d'origine de la barre Windows, pour la remettre comme avant en quittant
 $origAutoHide = ([IslandDock.Native]::GetAutoHide() -band 1) -eq 1
 $weChanged = $false
+$replace = $false          # barre Windows cachée, remplacée par le dock
+$peekUntil = [DateTime]::MinValue
+$sentIcons = @{}
 function Restore-Taskbar {
+  $script:replace = $false
+  [IslandDock.Native]::ShowTray($true)
   if ($script:weChanged) { [IslandDock.Native]::SetAutoHide($script:origAutoHide); $script:weChanged = $false }
 }
 
@@ -161,10 +203,25 @@ try {
             else { Restore-Taskbar }
           }
           'restore'  { Restore-Taskbar }
+          'replace'  {
+            if ($c.on) {
+              [IslandDock.Native]::SetAutoHide($true); $weChanged = $true   # libère la place en bas de l'écran
+              [IslandDock.Native]::ShowTray($false); $replace = $true
+            } else { Restore-Taskbar }
+          }
+          'peek'     {                                       # montre la barre Windows quelques secondes
+            if ($replace) { $peekUntil = (Get-Date).AddSeconds(6); [IslandDock.Native]::ShowTray($true) }
+          }
+          'keys'     { [IslandDock.Native]::Keys([byte[]]@($c.vks)) }
         }
         $lastSig = ''                                        # renvoyer la liste tout de suite
       } catch { Write-Json @{ type = 'error'; message = $_.Exception.Message } }
       $pending = $stdin.ReadLineAsync()
+    }
+
+    # --- Barre Windows : on la garde cachée (Windows la réaffiche parfois tout seul) ---
+    if ($replace -and (Get-Date) -gt $peekUntil -and [IslandDock.Native]::TrayVisible()) {
+      [IslandDock.Native]::ShowTray($false)
     }
 
     # --- Fenêtres ouvertes (toutes les ~0,5 s, envoyées seulement si ça change) ---
@@ -174,6 +231,14 @@ try {
       if ($sig -ne $lastSig) {
         $lastSig = $sig
         Write-Json @{ type = 'windows'; list = @($wins) }
+        # Icône de chaque programme, envoyée une seule fois
+        foreach ($w in $wins) {
+          $k = if ($w.exe) { $w.exe.ToLower() } else { "hwnd:$($w.hwnd)" }
+          if (-not $sentIcons.ContainsKey($k)) {
+            $png = [IslandDock.Native]::IconPng($w.hwnd)
+            if ($png) { $sentIcons[$k] = $true; Write-Json @{ type = 'icon'; exe = $w.exe; png = $png } }
+          }
+        }
       }
     } catch { Write-Json @{ type = 'error'; message = $_.Exception.Message } }
 

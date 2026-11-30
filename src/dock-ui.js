@@ -52,6 +52,7 @@ function cellFor(it) {
 function render(st) {
   document.documentElement.style.setProperty('--cell', (SIZES[st.size] || 48) + 'px');
   document.body.classList.toggle('acrylic', st.style === 'acrylic');
+  document.body.classList.toggle('replace', !!st.replace);
   const pinsBox = $('pins');
   const runBox = $('running');
   pinsBox.textContent = '';
@@ -60,7 +61,10 @@ function render(st) {
   $('sep2').hidden = !runBox.children.length || !pinsBox.children.length;
   requestAnimationFrame(() => {
     const d = $('dock');
-    const w = [...d.children].reduce((sum, c) => sum + (c.hidden ? 0 : c.getBoundingClientRect().width + 4), 0) + 24;
+    const w = [...d.children].reduce((sum, c) => {
+      const r = c.getBoundingClientRect();
+      return sum + (r.width ? r.width + 4 : 0);
+    }, 0) + 24;
     api.dockWidth(w);
   });
 }
@@ -88,3 +92,37 @@ dock.addEventListener('drop', (e) => {
   const paths = [...e.dataTransfer.files].map((f) => api.pathForFile(f)).filter(Boolean);
   if (paths.length) api.dockDropFiles(paths);
 });
+
+// ================= Zone système =================
+$('peek').addEventListener('click', () => api.dockSys('peek'));
+$('quick').addEventListener('click', () => api.dockSys('quick'));
+$('bat').addEventListener('click', () => api.dockSys('quick'));
+$('clock').addEventListener('click', () => api.dockSys('notif'));
+$('desk').addEventListener('click', () => api.dockSys('desktop'));
+
+function tick() {
+  const now = new Date();
+  $('clk-time').textContent = now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  $('clk-date').textContent = now.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  $('net-on').hidden = !navigator.onLine;
+  $('net-off').hidden = navigator.onLine;
+}
+tick();
+setInterval(tick, 1000);
+
+if (navigator.getBattery) {
+  navigator.getBattery().then((b) => {
+    const upd = () => {
+      const desktop = b.charging && b.level === 1 && b.chargingTime === 0;
+      $('bat').hidden = desktop;
+      const pct = Math.round(b.level * 100);
+      $('bat-pct').textContent = pct + ' %';
+      $('bat-fill').setAttribute('width', String(Math.max(1, 16 * b.level)));
+      $('bat').classList.toggle('charging', b.charging);
+      $('bat').classList.toggle('low', !b.charging && pct <= 20);
+      $('bat').title = `Batterie ${pct} %` + (b.charging ? ' · en charge' : '');
+    };
+    ['levelchange', 'chargingchange', 'chargingtimechange'].forEach((ev) => b.addEventListener(ev, upd));
+    upd();
+  }).catch(() => {});
+}

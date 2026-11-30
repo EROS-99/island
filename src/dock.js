@@ -1,7 +1,7 @@
 // Dock Island : barre des tâches en verre, flottante et arrondie.
 // - applis épinglées (importées de la barre Windows au premier lancement)
 // - fenêtres ouvertes (via taskbar.ps1)
-// - option : masquer automatiquement la barre des tâches de Windows
+// - remplace la barre des tâches de Windows (cachée, remise comme avant en quittant)
 const { app, BrowserWindow, screen, ipcMain, Menu, shell, nativeImage, dialog } = require('electron');
 const { spawn } = require('child_process');
 const readline = require('readline');
@@ -21,6 +21,7 @@ let stopping = false;
 let windows = [];       // fenêtres ouvertes
 let pins = [];          // [{ id, name, path (exe ou .lnk), exe (cible) }]
 const icons = new Map();
+const windowIcons = new Map();   // icône réelle des fenêtres ouvertes, par programme
 let hiddenForFullscreen = false;
 let lastBounds = '';
 
@@ -63,6 +64,18 @@ function importWindowsPins() {
   return list;
 }
 
+// Meilleure icône disponible : celle de la fenêtre ouverte, sinon celle du raccourci,
+// sinon celle du programme
+async function bestIcon(exe, ...paths) {
+  const w = windowIcons.get(norm(exe));
+  if (w) return w;
+  for (const p of paths) {
+    const url = await iconFor(p);
+    if (url) return url;
+  }
+  return null;
+}
+
 async function iconFor(p) {
   if (!p) return null;
   if (icons.has(p)) return icons.get(p);
@@ -84,7 +97,7 @@ async function state() {
     wins.forEach((w) => used.add(w.hwnd));
     items.push({
       key: 'pin:' + p.id, pinId: p.id, name: p.name, pinned: true,
-      icon: await iconFor(p.icon || p.exe || p.path),
+      icon: await bestIcon(p.exe, p.path, p.icon, p.exe),
       windows: wins.map(slim), active: wins.some((w) => w.active)
     });
   }
@@ -100,10 +113,10 @@ async function state() {
     const exe = wins[0].exe;
     items.push({
       key: 'run:' + k, exe, name: exe ? path.basename(exe).replace(/\.exe$/i, '') : wins[0].title, pinned: false,
-      icon: await iconFor(exe), windows: wins.map(slim), active: wins.some((w) => w.active)
+      icon: await bestIcon(exe, exe), windows: wins.map(slim), active: wins.some((w) => w.active)
     });
   }
-  return { items, size: settings.get('dock.size'), style: settings.get('dock.style') };
+  return { items, size: settings.get('dock.size'), style: settings.get('dock.style'), replace: settings.get('dock.replace') };
 }
 const slim = (w) => ({ hwnd: w.hwnd, title: w.title, minimized: w.minimized, active: w.active });
 
@@ -123,8 +136,8 @@ function place(width) {
   const h = cell + 20;
   const w = Math.min(Math.max(Math.round(width || 200), 120), d.workArea.width - 40);
   const margin = settings.get('dock.margin');
-  // Au-dessus de la barre Windows si elle est visible, sinon près du bord de l'écran
-  const bottom = settings.get('dock.hideWindowsTaskbar') ? d.bounds.y + d.bounds.height : d.workArea.y + d.workArea.height;
+  // À la place de la barre Windows (bas de l'écran), ou au-dessus si on la garde
+  const bottom = settings.get('dock.replace') ? d.bounds.y + d.bounds.height : d.workArea.y + d.workArea.height;
   const b = { x: Math.round(d.bounds.x + (d.bounds.width - w) / 2), y: bottom - h - margin, width: w, height: h };
   const key = JSON.stringify(b);
   if (key === lastBounds) return;
@@ -168,10 +181,12 @@ function startBridge() {
     try { ev = JSON.parse(line); } catch { return; }
     if (ev.type === 'ready') {
       log('[dock] actif · barre Windows', ev.autohide ? 'déjà masquée automatiquement' : 'visible');
-      if (settings.get('dock.hideWindowsTaskbar')) send({ cmd: 'autohide', on: true });
+      if (settings.get('dock.replace')) send({ cmd: 'replace', on: true });
     } else if (ev.type === 'windows') {
       windows = (ev.list || []).filter((w) => w && w.hwnd);
       push();
+    } else if (ev.type === 'icon') {
+      if (ev.png) { windowIcons.set(norm(ev.exe), 'data:image/png;base64,' + ev.png); push(); }
     } else if (ev.type === 'error') log('[dock] erreur :', ev.message);
   });
   proc.stderr.on('data', (d) => log('[dock]', d.toString().trim()));
@@ -258,6 +273,16 @@ async function addPinDialog(parent) {
 ipcMain.on('dock:click', (_e, key) => clickItem(key));
 ipcMain.on('dock:menu', (_e, key) => contextMenu(key));
 ipcMain.on('dock:start', () => send({ cmd: 'start' }));
+// Zone système du dock : raccourcis de Windows
+const SYS_KEYS = {
+  quick: [0x5B, 0x41],     // Windows + A : réglages rapides (Wi-Fi, son, Bluetooth…)
+  notif: [0x5B, 0x4E],     // Windows + N : notifications et calendrier
+  desktop: [0x5B, 0x44]    // Windows + D : afficher le bureau
+};
+ipcMain.on('dock:sys', (_e, what) => {
+  if (what === 'peek') send({ cmd: 'peek' });
+  else if (SYS_KEYS[what]) send({ cmd: 'keys', vks: SYS_KEYS[what] });
+});
 ipcMain.on('dock:width', (_e, w) => place(w));
 ipcMain.on('dock:reorder', (_e, ids) => {
   const byId = new Map(pins.map((p) => [String(p.id), p]));
@@ -295,8 +320,8 @@ function init(s, logger) {
     if (!settings.get('dock.enabled')) return;
     if (key === 'dock.style') { if (win) { win.destroy(); win = null; lastBounds = ''; } createWindow(); }
     if (key === 'dock.size' || key === 'dock.margin') { lastBounds = ''; push(); }
-    if (key === 'dock.hideWindowsTaskbar') {
-      send({ cmd: 'autohide', on: value });
+    if (key === 'dock.replace') {
+      send({ cmd: 'replace', on: value });
       lastBounds = '';
       setTimeout(() => push(), 600);   // la zone de travail change : on replace le dock
     }

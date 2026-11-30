@@ -34,7 +34,7 @@ const DEFAULTS = {
   'dock.style': 'glass',             // glass (verre Island) | acrylic (flou réel Windows 11)
   'dock.size': 'medium',             // small | medium | large
   'dock.margin': 8,                  // écart avec le bas de l'écran (px)
-  'dock.hideWindowsTaskbar': false,  // masquage auto de la barre Windows
+  'dock.replace': true,              // le dock remplace la barre Windows (cachée)
 
   // Textes copiés
   'clip.enabled': true,
