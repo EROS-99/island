@@ -22,6 +22,7 @@ let windows = [];       // fenêtres ouvertes
 let pins = [];          // [{ id, name, path (exe ou .lnk), exe (cible) }]
 const icons = new Map();
 const windowIcons = new Map();   // icône réelle des fenêtres ouvertes, par programme
+const shellIcons = new Map();    // icône donnée par Windows pour un raccourci / fichier (null = demandée)
 let hiddenForFullscreen = false;
 let lastBounds = '';
 
@@ -64,16 +65,31 @@ function importWindowsPins() {
   return list;
 }
 
-// Meilleure icône disponible : celle de la fenêtre ouverte, sinon celle du raccourci,
-// sinon celle du programme
-async function bestIcon(exe, ...paths) {
+// Meilleure icône disponible :
+// 1. celle de la fenêtre ouverte  2. celle que Windows donne pour le raccourci
+// 3. celle du programme (.exe)    sinon : une lettre
+async function bestIcon(exe, shortcut) {
   const w = windowIcons.get(norm(exe));
   if (w) return w;
-  for (const p of paths) {
-    const url = await iconFor(p);
-    if (url) return url;
+  if (shortcut) {
+    const sh = shellIcons.get(shortcut);
+    if (sh) return sh;
+    if (!shellIcons.has(shortcut)) askShellIcons([shortcut]);
   }
+  // Electron ne sait lire correctement que l'icône d'un .exe (pas celle d'un raccourci)
+  if (exe && /\.exe$/i.test(exe)) return iconFor(exe);
   return null;
+}
+
+let iconQueue = [];
+let iconTimer = null;
+function askShellIcons(paths) {
+  for (const p of paths) { shellIcons.set(p, null); iconQueue.push(p); }
+  clearTimeout(iconTimer);
+  iconTimer = setTimeout(() => {
+    if (iconQueue.length) send({ cmd: 'icons', paths: iconQueue });
+    iconQueue = [];
+  }, 100);
 }
 
 async function iconFor(p) {
@@ -97,7 +113,7 @@ async function state() {
     wins.forEach((w) => used.add(w.hwnd));
     items.push({
       key: 'pin:' + p.id, pinId: p.id, name: p.name, pinned: true,
-      icon: await bestIcon(p.exe, p.path, p.icon, p.exe),
+      icon: await bestIcon(p.exe, p.path),
       windows: wins.map(slim), active: wins.some((w) => w.active)
     });
   }
@@ -113,7 +129,7 @@ async function state() {
     const exe = wins[0].exe;
     items.push({
       key: 'run:' + k, exe, name: exe ? path.basename(exe).replace(/\.exe$/i, '') : wins[0].title, pinned: false,
-      icon: await bestIcon(exe, exe), windows: wins.map(slim), active: wins.some((w) => w.active)
+      icon: await bestIcon(exe, null), windows: wins.map(slim), active: wins.some((w) => w.active)
     });
   }
   return { items, size: settings.get('dock.size'), style: settings.get('dock.style'), replace: settings.get('dock.replace') };
@@ -182,9 +198,14 @@ function startBridge() {
     if (ev.type === 'ready') {
       log('[dock] actif · barre Windows', ev.autohide ? 'déjà masquée automatiquement' : 'visible');
       if (settings.get('dock.replace')) send({ cmd: 'replace', on: true });
+      shellIcons.clear();
+      push();
     } else if (ev.type === 'windows') {
       windows = (ev.list || []).filter((w) => w && w.hwnd);
       push();
+    } else if (ev.type === 'fileicon') {
+      shellIcons.set(ev.path, ev.png ? 'data:image/png;base64,' + ev.png : null);
+      if (ev.png) push();
     } else if (ev.type === 'icon') {
       if (ev.png) { windowIcons.set(norm(ev.exe), 'data:image/png;base64,' + ev.png); push(); }
     } else if (ev.type === 'error') log('[dock] erreur :', ev.message);

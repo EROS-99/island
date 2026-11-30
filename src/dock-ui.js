@@ -59,15 +59,20 @@ function render(st) {
   runBox.textContent = '';
   for (const it of st.items) (it.pinned ? pinsBox : runBox).appendChild(cellFor(it));
   $('sep2').hidden = !runBox.children.length || !pinsBox.children.length;
-  requestAnimationFrame(() => {
-    const d = $('dock');
-    const w = [...d.children].reduce((sum, c) => {
-      const r = c.getBoundingClientRect();
-      return sum + (r.width ? r.width + 4 : 0);
-    }, 0) + 24;
-    api.dockWidth(w);
-  });
+  requestAnimationFrame(reportWidth);
 }
+
+// Largeur réelle du contenu, renvoyée dès qu'elle change (batterie, heure, icônes…)
+let lastW = 0;
+function reportWidth() {
+  const d = $('dock');
+  d.style.minWidth = '0';
+  const w = Math.ceil(d.scrollWidth) + 2;
+  d.style.minWidth = '';
+  if (Math.abs(w - lastW) > 1) { lastW = w; api.dockWidth(w); }
+}
+new ResizeObserver(reportWidth).observe($('dock'));
+setInterval(reportWidth, 1000);
 
 api.onDock(render);
 $('start').addEventListener('click', () => api.dockStart());

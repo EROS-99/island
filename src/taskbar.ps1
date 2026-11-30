@@ -66,6 +66,27 @@ namespace IslandDock {
       } catch { return ""; }
     }
 
+    // Icône d'un fichier telle que l'affiche l'Explorateur (raccourcis, applis du Store, .exe…)
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct SHFILEINFO {
+      public IntPtr hIcon; public int iIcon; public uint attrs;
+      [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string name;
+      [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 80)] public string type;
+    }
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SHGetFileInfo(string path, uint attr, ref SHFILEINFO info, uint size, uint flags);
+    [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
+
+    public static string FileIconPng(string path) {
+      var info = new SHFILEINFO();
+      SHGetFileInfo(path, 0, ref info, (uint)Marshal.SizeOf(info), 0x100);   // SHGFI_ICON | SHGFI_LARGEICON
+      if (info.hIcon == IntPtr.Zero) return "";
+      try {
+        using (var bmp = Icon.FromHandle(info.hIcon).ToBitmap())
+        using (var ms = new MemoryStream()) { bmp.Save(ms, ImageFormat.Png); return Convert.ToBase64String(ms.ToArray()); }
+      } catch { return ""; }
+      finally { DestroyIcon(info.hIcon); }
+    }
+
     // Barres des tâches de Windows (écran principal + autres écrans)
     static List<IntPtr> Trays() {
       var l = new List<IntPtr>();
@@ -209,8 +230,21 @@ try {
               [IslandDock.Native]::ShowTray($false); $replace = $true
             } else { Restore-Taskbar }
           }
-          'peek'     {                                       # montre la barre Windows quelques secondes
-            if ($replace) { $peekUntil = (Get-Date).AddSeconds(6); [IslandDock.Native]::ShowTray($true) }
+          'peek'     {
+            # Ouvre le panneau des icônes cachées : barre visible, Windows + B (zone de notification), Entrée
+            $peekUntil = (Get-Date).AddSeconds(12)
+            [IslandDock.Native]::ShowTray($true)
+            Start-Sleep -Milliseconds 200
+            [IslandDock.Native]::Keys([byte[]]@(0x5B, 0x42))
+            Start-Sleep -Milliseconds 350
+            [IslandDock.Native]::Keys([byte[]]@(0x0D))
+          }
+          'icons'    {
+            foreach ($p in @($c.paths)) {
+              if (-not $p) { continue }
+              $png = [IslandDock.Native]::FileIconPng([string]$p)
+              Write-Json @{ type = 'fileicon'; path = [string]$p; png = $png }
+            }
           }
           'keys'     { [IslandDock.Native]::Keys([byte[]]@($c.vks)) }
         }
