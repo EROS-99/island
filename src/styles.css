@@ -568,3 +568,7 @@ body.pos-right .island { left: auto; right: 8px; transform: none; }
 .dot.battery { background: #8e8e93; }
 .island.mini.idle .c-right { display: flex; }
 .island.mini.idle .c-shelf, .island.mini.idle .c-timer { display: none; }
+
+/* Alerte courte (Verr. Maj, copie) : petite et discrète */
+.island.alerting.small-alert { width: 230px; }
+.island.small-alert:not(.open) { animation: none; }

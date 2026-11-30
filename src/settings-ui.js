@@ -85,6 +85,10 @@ const SECTIONS = [
       { type: 'toggle', key: 'activity.power', label: 'Chargeur', desc: 'Branché / débranché, avec le niveau de batterie' },
       { type: 'toggle', key: 'activity.devices', label: 'Appareils', desc: 'Clé USB, écouteurs, AirPods, souris, téléphone…' },
       { type: 'toggle', key: 'activity.network', label: 'Réseau', desc: 'Connexion à un Wi-Fi ou à un câble Ethernet' }
+    ] },
+    { title: 'Clavier et copie', rows: [
+      { type: 'toggle', key: 'activity.capslock', label: 'Verr. Maj', desc: 'Affiche « activé » ou « désactivé » à chaque appui' },
+      { type: 'toggle', key: 'activity.copy', label: 'Copie', desc: 'Indique qu\'un texte, une image ou un fichier a été copié, sans montrer le contenu' }
     ] }
   ] },
 
@@ -150,12 +154,11 @@ const SECTIONS = [
   { id: 'shelf', label: 'Fichiers et textes', icon: 'clip', color: '#ff9f0a', groups: [
     { title: 'Textes copiés', rows: [
       { type: 'toggle', key: 'clip.enabled', label: 'Garder les textes copiés', desc: 'Ctrl+C : le texte apparaît dans l\'onglet Fichiers' },
-      { type: 'toggle', key: 'clip.persist', label: 'Garder après redémarrage', desc: 'Sinon, la liste est vidée quand Island se ferme' },
       { type: 'segment', key: 'clip.max', label: 'Textes au maximum', options: [[10, '10'], [30, '30'], [50, '50']] }
-    ], desc: 'Les mots de passe copiés depuis un gestionnaire (Bitwarden, KeePass, 1Password…) ne sont jamais gardés.' },
+    ], desc: 'Temporaires : gardés seulement pendant la session, jamais enregistrés sur le disque. Ils disparaissent quand Island se ferme ou se met à jour. Les mots de passe copiés depuis un gestionnaire (Bitwarden, KeePass…) ne sont jamais gardés.' },
     { title: 'Fichiers', rows: [
       { type: 'segment', key: 'shelf.max', label: 'Fichiers au maximum', options: [[10, '10'], [20, '20'], [30, '30'], [50, '50']] }
-    ] },
+    ], desc: 'La liste est gardée en permanence, même après un redémarrage ou une mise à jour. Island garde un lien vers chaque fichier : s\'il est supprimé ou déplacé, il apparaît grisé.' },
     { title: 'Étagère', rows: [
       { type: 'button', label: 'Vider l\'étagère', desc: 'Les fichiers ne sont pas supprimés de ton PC', text: 'Tout retirer', action: 'shelf-clear', danger: true }
     ] }

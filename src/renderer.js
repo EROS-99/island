@@ -328,11 +328,12 @@ function showAlert(icon, text, tab, kind, opts = {}) {
   $('a-sub').textContent = opts.sub || '';
   alertTab = tab;
   pill.classList.toggle('notif', !!opts.sub);
+  pill.classList.toggle('small-alert', !!opts.small && !opts.sub);
   pill.classList.add('alerting');
   if (opts.sound !== false) chime(kind);
   clearTimeout(alertTimer);
   alertTimer = setTimeout(() => {
-    pill.classList.remove('alerting', 'notif');
+    pill.classList.remove('alerting', 'notif', 'small-alert');
     alertTab = null;
   }, opts.duration || 8000);
 }
@@ -985,6 +986,21 @@ const DEVICE = {
 };
 
 api.onActivity((ev) => {
+  // Verr. Maj : bref, puis retour à l'état normal
+  if (ev.source === 'keys' && ev.type === 'caps') {
+    if (!S['activity.capslock']) return;
+    showAlert(ev.on ? '🔠' : '🔡', ev.on ? 'Majuscules activées' : 'Majuscules désactivées', null, 'water',
+      { duration: 1500, sound: false, small: true });
+    return;
+  }
+  // Copie : on dit QUOI a été copié (texte, image…), jamais le contenu
+  if (ev.source === 'clipboard' && ev.type === 'copied') {
+    if (!S['activity.copy']) return;
+    const what = { text: 'Texte copié', image: 'Image copiée', files: 'Fichier copié' }[ev.kind] || 'Copié';
+    showAlert('📋', what, ev.kind === 'text' ? 'files' : null, 'water', { duration: 1500, sound: false, small: true });
+    return;
+  }
+
   if (ev.source === 'download') {
     if (ev.type === 'progress' && S['activity.downloads']) {
       const more = ev.count > 1 ? ` · +${ev.count - 1}` : '';

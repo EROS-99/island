@@ -10,6 +10,7 @@ const { NotificationWatcher } = require('./notifications');
 const settings = require('./settings');
 const { DownloadWatcher } = require('./downloads');
 const { DeviceWatcher } = require('./devices');
+const { KeyWatcher } = require('./keys');
 const clips = require('./clipboard');
 
 // Zone transparente qui contient la pilule (taille max ouverte + marge pour l'ombre)
@@ -23,6 +24,7 @@ let media = null;
 let notifs = null;
 let downloads = null;
 let devices = null;
+let keys = null;
 
 // Journal de diagnostic : %APPDATA%\island\island.log
 let LOG_FILE = null;
@@ -333,7 +335,7 @@ settings.onChange((key, value, allSettings) => {
   if (key === 'island.enabled') { updateVisibility(); refreshTray(); }
   if (key === 'appearance.position' || key === 'appearance.offsetY') placeWindow();
   if (key.startsWith('clip.')) {
-    clips.configure({ enabled: settings.get('clip.enabled'), persist: settings.get('clip.persist'), max: settings.get('clip.max') });
+    clips.configure({ enabled: settings.get('clip.enabled'), max: settings.get('clip.max') });
     if (key === 'clip.max') broadcast('clip:changed', clips.list());
   }
   broadcast('settings:changed', allSettings, key);
@@ -458,9 +460,18 @@ if (!app.requestSingleInstanceLock()) {
     devices.start();
 
     // Textes copiés
-    clips.start({
-      enabled: settings.get('clip.enabled'), persist: settings.get('clip.persist'), max: settings.get('clip.max')
-    }, (list) => broadcast('clip:changed', list));
+    clips.start(
+      { enabled: settings.get('clip.enabled'), max: settings.get('clip.max') },
+      (list) => broadcast('clip:changed', list),
+      (kind) => sendActivity({ source: 'clipboard', type: 'copied', kind })   // jamais le contenu
+    );
+
+    // Verr. Maj + signal de copie (Windows)
+    keys = new KeyWatcher((ev) => {
+      if (ev.type === 'caps') sendActivity({ source: 'keys', type: 'caps', on: ev.on });
+      else if (ev.type === 'clip') clips.copiedSignal();
+    }, log);
+    keys.start();
 
     // Recentrer si l'écran change (résolution, 2e écran…)
     screen.on('display-metrics-changed', placeWindow);
@@ -470,7 +481,7 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.on('before-quit', () => {
-    for (const w of [media, notifs, downloads, devices]) if (w) w.stop();
+    for (const w of [media, notifs, downloads, devices, keys]) if (w) w.stop();
     clips.stop();
   });
   app.on('window-all-closed', () => app.quit());

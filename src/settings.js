@@ -26,10 +26,11 @@ const DEFAULTS = {
   'activity.power': true,
   'activity.devices': true,
   'activity.network': true,
+  'activity.capslock': true,
+  'activity.copy': true,
 
   // Textes copiés
   'clip.enabled': true,
-  'clip.persist': false,
   'clip.max': 30,
 
   // Général
