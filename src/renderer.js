@@ -617,6 +617,9 @@ let lastCharging = null;
 function renderBattery(b) {
   const level = Math.round(b.level * 100);
   const desktop = b.charging && b.level === 1 && b.chargingTime === 0 && b.dischargingTime === Infinity;
+  // Point de la pilule : vert si branché, gris sur batterie
+  document.querySelector('.dot').classList.toggle('battery', !desktop && !b.charging);
+  document.querySelector('.dot').title = desktop || b.charging ? 'Branché sur secteur' : 'Sur batterie';
   if (desktop) { setBar('st-bat', 100, 'Sect.', true); return; }
   // Chargeur branché ou débranché
   if (lastCharging !== null && b.charging !== lastCharging && S['activity.power']) {
@@ -1040,6 +1043,7 @@ loadIdleImage();
 api.onSettings((all, key) => {
   if (key === 'idle.image') loadIdleImage();
   if (key === 'idle.weather' && idleOn && window.IslandIdle) window.IslandIdle.update({ effects: all['idle.weather'] });
+  if (key === 'idle.focus' && idleOn && window.IslandIdle) window.IslandIdle.update({ focus: all['idle.focus'] });
 });
 api.onIdleTest(() => { forceIdle = true; lastBusy = 0; });
 
@@ -1057,7 +1061,8 @@ function idleTick() {
     try {
       if (idleOn) {
         window.IslandIdle.start({
-          slot: $('idle-slot'), bg: $('idle-bg'), image: idleImage, weather: lastWeather, effects: S['idle.weather']
+          slot: $('idle-slot'), bg: $('idle-bg'), image: idleImage, weather: lastWeather,
+          effects: S['idle.weather'], focus: S['idle.focus']
         });
       } else {
         window.IslandIdle.stop();

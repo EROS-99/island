@@ -66,6 +66,7 @@ const SECTIONS = [
     { title: 'Fond animé d\'inactivité', rows: [
       { type: 'toggle', key: 'idle.anim', label: 'Fond animé', desc: 'Quand rien ne se passe, la pilule s\'élargit et montre ton image' },
       { type: 'idleImage', when: (S) => S['idle.anim'] },
+      { type: 'idleFocus', when: (S) => S['idle.anim'] && S['idle.image'] },
       { type: 'toggle', key: 'idle.weather', label: 'Météo par-dessus', when: (S) => S['idle.anim'],
         desc: 'Pluie, orage, nuages, soleil ou étoiles selon la vraie météo' },
       { type: 'segment', key: 'idle.delay', label: 'Après', when: (S) => S['idle.anim'],
@@ -358,6 +359,81 @@ const builders = {
       if (src) thumb.style.backgroundImage = `url("${src}")`;
       else thumb.classList.add('sky');
     });
+    return row;
+  },
+
+  // Éditeur de cadrage : un cadre en forme de pilule à déplacer sur l'image + zoom
+  idleFocus() {
+    const PILL_RATIO = 260 / 34;   // forme de la pilule inactive
+    const row = el('div', 'row col');
+    row.appendChild(labelBox('Cadrage', 'Fais glisser le cadre sur la partie à montrer, puis règle le zoom'));
+    const stage = el('div', 'fx-stage');
+    const img = el('img', 'fx-img');
+    const frame = el('div', 'fx-frame');
+    stage.append(img, frame);
+    row.appendChild(stage);
+
+    const ctrl = el('div', 'fx-ctrl');
+    ctrl.appendChild(el('span', 'muted', 'Zoom'));
+    const zoom = el('input');
+    zoom.type = 'range'; zoom.min = '1'; zoom.max = '4'; zoom.step = '0.05';
+    const zv = el('span', 'fx-zv');
+    const reset = el('button', 'btn', 'Recentrer');
+    ctrl.append(zoom, zv, reset);
+    row.appendChild(ctrl);
+
+    let f = { ...(S['idle.focus'] || { x: 0.5, y: 0.5, zoom: 1 }) };
+    zoom.value = String(f.zoom);
+
+    // Même calcul que la pilule (idle.js)
+    const region = () => {
+      const R = img.naturalWidth / img.naturalHeight;
+      let w = 1, h = 1;
+      if (R >= PILL_RATIO) w = PILL_RATIO / R; else h = R / PILL_RATIO;
+      w /= f.zoom; h /= f.zoom;
+      f.x = Math.max(w / 2, Math.min(1 - w / 2, f.x));
+      f.y = Math.max(h / 2, Math.min(1 - h / 2, f.y));
+      return { w, h };
+    };
+    const draw = () => {
+      if (!img.naturalWidth) return;
+      const r = region();
+      const W = img.clientWidth, H = img.clientHeight;
+      frame.style.width = r.w * W + 'px';
+      frame.style.height = r.h * H + 'px';
+      frame.style.left = (f.x - r.w / 2) * W + 'px';
+      frame.style.top = (f.y - r.h / 2) * H + 'px';
+      zv.textContent = '×' + Number(f.zoom).toFixed(1);
+    };
+    const save = () => setSetting('idle.focus', { x: +f.x.toFixed(4), y: +f.y.toFixed(4), zoom: +Number(f.zoom).toFixed(2) });
+
+    // Glisser le cadre
+    let drag = null;
+    frame.addEventListener('pointerdown', (e) => {
+      drag = { x: e.clientX, y: e.clientY, fx: f.x, fy: f.y };
+      frame.setPointerCapture(e.pointerId);
+    });
+    frame.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      f.x = drag.fx + (e.clientX - drag.x) / img.clientWidth;
+      f.y = drag.fy + (e.clientY - drag.y) / img.clientHeight;
+      draw();
+    });
+    frame.addEventListener('pointerup', () => { if (drag) { drag = null; save(); } });
+    // Clic ailleurs sur l'image : le cadre s'y centre
+    img.addEventListener('pointerdown', (e) => {
+      const b = img.getBoundingClientRect();
+      f.x = (e.clientX - b.left) / b.width;
+      f.y = (e.clientY - b.top) / b.height;
+      draw();
+      save();
+    });
+    zoom.addEventListener('input', () => { f.zoom = Number(zoom.value); draw(); });
+    zoom.addEventListener('change', save);
+    reset.addEventListener('click', () => { f = { x: 0.5, y: 0.5, zoom: 1 }; zoom.value = '1'; draw(); save(); });
+
+    img.onload = draw;
+    api.idleImage().then((src) => { if (src) img.src = src; });
     return row;
   },
 

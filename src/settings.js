@@ -17,6 +17,7 @@ const DEFAULTS = {
   'idle.delay': 60,                  // secondes avant l'animation
   'idle.image': '',                  // image de fond (copiée dans le dossier d'Island)
   'idle.weather': true,              // effets météo par-dessus (pluie, nuages, soleil, étoiles)
+  'idle.focus': { x: 0.5, y: 0.5, zoom: 1 },   // partie de l'image montrée (centre + zoom)
 
   // Activités en direct
   'activity.downloads': true,
@@ -115,6 +116,10 @@ function valid(key, value) {
   if (key === 'size') return value === 'auto' || [1, 1.15, 1.3, 1.5].includes(value);
   if (key === 'appearance.offsetY') return Number.isFinite(value) && value >= 0 && value <= 80;
   if (Array.isArray(def)) return Array.isArray(value) && value.every((v) => typeof v === 'string');
+  if (key === 'idle.focus') {
+    return value && [value.x, value.y].every((n) => Number.isFinite(n) && n >= 0 && n <= 1)
+      && Number.isFinite(value.zoom) && value.zoom >= 1 && value.zoom <= 4;
+  }
   if (def && typeof def === 'object') {
     return value && typeof value.name === 'string' && Number.isFinite(value.lat) && Number.isFinite(value.lon);
   }

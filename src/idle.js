@@ -11,6 +11,7 @@
 //   IslandIdle.stop()                                          dès qu'il se passe quelque chose
 // `bg` couvre toute la pilule (derrière l'heure), `slot` est un petit emplacement libre.
 // `weather` = { code, day } (codes météo Open-Meteo).
+// `focus` = { x, y, zoom } : partie de l'image choisie dans les paramètres (centre 0..1 + zoom 1..4).
 
 (function () {
   let st = null;   // état de l'animation en cours
@@ -37,15 +38,55 @@
     return ['#993c1d', '#3c3489'];                               // coucher
   }
 
+  // Partie de l'image visible : même calcul que l'éditeur des paramètres.
+  // R = largeur/hauteur de l'image, A = largeur/hauteur de la pilule.
+  function region(R, A, f) {
+    const z = Math.max(1, Math.min(4, (f && f.zoom) || 1));
+    let w = 1, h = 1;
+    if (R >= A) w = A / R; else h = R / A;
+    w /= z; h /= z;
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    const cx = clamp(f && Number.isFinite(f.x) ? f.x : 0.5, w / 2, 1 - w / 2);
+    const cy = clamp(f && Number.isFinite(f.y) ? f.y : 0.5, h / 2, 1 - h / 2);
+    return { w, h, cx, cy };
+  }
+
+  // Place l'image pour que la pilule montre exactement la partie choisie
+  function layoutImage() {
+    const img = st && st.img;
+    if (!img || !img.naturalWidth) return;
+    const Pw = st.bg.clientWidth, Ph = st.bg.clientHeight;
+    if (!Pw || !Ph) return;
+    const key = `${Pw}x${Ph}|${JSON.stringify(st.focus || {})}|${img.src.length}`;
+    if (key === st.layoutKey) return;
+    st.layoutKey = key;
+    const R = img.naturalWidth / img.naturalHeight;
+    const r = region(R, Pw / Ph, st.focus);
+    const Dw = Pw / r.w;
+    const Dh = Dw / R;
+    img.style.width = Dw + 'px';
+    img.style.height = Dh + 'px';
+    img.style.left = (-(r.cx - r.w / 2) * Dw) + 'px';
+    img.style.top = (-(r.cy - r.h / 2) * Dh) + 'px';
+  }
+
   function buildBackground() {
     const { bg, image } = st;
     bg.textContent = '';
+    st.img = null;
+    st.layoutKey = '';
     if (image) {
+      // Le cadre "kb" bouge (zoom lent depuis un point qui se déplace) : jamais de bord vide
+      const kb = document.createElement('div');
+      kb.className = 'idle-kb';
       const img = document.createElement('img');
-      img.className = 'idle-img';
-      img.src = image;
+      img.className = 'idle-photo';
       img.alt = '';
-      bg.appendChild(img);
+      img.onload = layoutImage;
+      img.src = image;
+      kb.appendChild(img);
+      bg.appendChild(kb);
+      st.img = img;
     } else {
       const sky = document.createElement('div');
       sky.className = 'idle-img idle-sky';
@@ -98,6 +139,7 @@
     st.raf = requestAnimationFrame(drawFrame);
     const kind = st.effects ? kindOf(st.weather) : 'none';
     const { w, h, r } = resize();
+    layoutImage();
     const g = st.ctx;
     g.clearRect(0, 0, w, h);
     if (kind === 'none') return;
