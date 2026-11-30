@@ -91,8 +91,11 @@ function currentPos() {
 const cleanArtist = (a) => (a || '').replace(/\s*-\s*Topic$/i, '');
 
 let lastMedia = null;
+let pausedSince = 0;     // moment où la musique a été mise en pause (0 = en lecture)
 function onMedia(m) {
   lastMedia = m;
+  if (m && m.status === 'Playing') pausedSince = 0;
+  else if (!pausedSince) pausedSince = Date.now();
   const show = S['music.enabled'] && m && m.active && (m.status === 'Playing' || m.status === 'Paused') && (m.title || m.artist);
   pill.classList.toggle('music', !!show);
   pill.classList.toggle('playing', !!show && m.status === 'Playing');
@@ -875,7 +878,8 @@ applySettings(S);
 
 // Pilule minimale : toute petite quand rien ne se passe
 setInterval(() => {
-  const busy = pill.classList.contains('music') || pill.classList.contains('alerting') || $('c-timer').classList.contains('on');
+  const busy = (typeof musicActive === 'function' ? musicActive() : pill.classList.contains('music'))
+    || pill.classList.contains('alerting') || $('c-timer').classList.contains('on');
   pill.classList.toggle('mini', !!S.minimal && !busy && !pill.classList.contains('open'));
 }, 250);
 
@@ -1029,6 +1033,17 @@ function applyAppearance() {
 api.onSettings(() => applyAppearance());
 applyAppearance();
 
+// ================= Musique en pause depuis longtemps =================
+// Après le délai d'inactivité, une musique en pause est « rangée » : la pilule revient
+// à l'heure (et peut passer au fond animé). Le lecteur reste dans l'onglet Musique.
+function updateMusicAsleep() {
+  const c = pill.classList;
+  const asleep = c.contains('music') && !c.contains('playing') && pausedSince > 0
+    && Date.now() - pausedSince >= S['idle.delay'] * 1000;
+  c.toggle('music-asleep', asleep);
+}
+const musicActive = () => pill.classList.contains('music') && !pill.classList.contains('music-asleep');
+
 // ================= Inactivité : fond animé (image + météo) =================
 let lastBusy = Date.now();
 let idleOn = false;
@@ -1048,8 +1063,9 @@ api.onSettings((all, key) => {
 api.onIdleTest(() => { forceIdle = true; lastBusy = 0; });
 
 function idleTick() {
+  updateMusicAsleep();
   const c = pill.classList;
-  const busy = c.contains('open') || c.contains('music') || c.contains('alerting') || c.contains('activity')
+  const busy = c.contains('open') || musicActive() || c.contains('alerting') || c.contains('activity')
     || $('c-timer').classList.contains('on');
   if (busy) forceIdle = false;
   if (busy || !S['idle.anim']) lastBusy = Date.now();

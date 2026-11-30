@@ -61,7 +61,7 @@ const SECTIONS = [
       { type: 'toggle', key: 'showClock', label: 'Heure' },
       { type: 'toggle', key: 'showDate', label: 'Date', desc: 'Par exemple « Dim 29 »' },
       { type: 'toggle', key: 'showTemp', label: 'Température', desc: 'Avec l\'icône météo de la ville choisie' },
-      { type: 'toggle', key: 'minimal', label: 'Pilule minimale', desc: 'Toute petite quand rien ne joue' }
+      { type: 'toggle', key: 'minimal', label: 'Pilule minimale', desc: 'Plus petite quand rien ne joue : heure, date et point seulement' }
     ] },
     { title: 'Fond animé d\'inactivité', rows: [
       { type: 'toggle', key: 'idle.anim', label: 'Fond animé', desc: 'Quand rien ne se passe, la pilule s\'élargit et montre ton image' },
@@ -455,13 +455,13 @@ const builders = {
     const parts = [];
     const now = new Date();
     if (S.showClock) parts.push(['b', now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })]);
-    if (S.showDate && !S.minimal) parts.push(['span', now.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric' }).replace('.', '')]);
+    if (S.showDate) parts.push(['span', now.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric' }).replace('.', '')]);
     if (S.showTemp && !S.minimal) parts.push(['span', '☀️ 31°']);
     const left = el('span', 'pv-left');
     for (const [tag, txt] of parts) left.appendChild(el(tag, '', txt));
     pill.appendChild(left);
-    if (!S.minimal) pill.appendChild(el('i', 'pv-dot'));
-    else pill.classList.add('mini');
+    pill.appendChild(el('i', 'pv-dot'));
+    if (S.minimal) pill.classList.add('mini');
     box.classList.add('pos-' + S['appearance.position']);
     box.appendChild(pill);
     return box;

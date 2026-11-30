@@ -28,8 +28,9 @@ html, body {
     border-radius .45s ease;
 }
 .island.playing { width: 300px; }
-.island:where(.withdate:not(.music)) { width: 220px; }
-.island:where(.mini) { width: 96px; }
+.island:where(.withdate:not(.music), .withdate.music-asleep) { width: 220px; }
+.island:where(.mini) { width: 124px; }
+.island:where(.mini.withdate) { width: 176px; }
 .island:where(.idle) { width: 260px; }
 .island.open { width: 440px; height: 220px; border-radius: 32px; }
 
@@ -53,6 +54,8 @@ html, body {
 .c-music { gap: 10px; padding: 0 8px; opacity: 0; }
 .island.music .c-idle { opacity: 0; }
 .island.music .c-music { opacity: 1; }
+.island.music.music-asleep .c-idle { opacity: 1; }
+.island.music.music-asleep .c-music { opacity: 0; }
 
 .clock { font-size: 13px; font-weight: 600; letter-spacing: .3px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: #34c759; }
@@ -424,8 +427,8 @@ html, body {
 .island.withdate .c-date { display: inline; }
 .island.no-clock .clock { display: none; }
 .island.no-temp .c-temp { display: none; }
-.island.mini .c-right, .island.mini .c-temp, .island.mini .c-date { display: none; }
-.island.mini .c-idle { justify-content: center; padding: 0 10px; }
+.island.mini .c-temp, .island.mini .c-shelf, .island.mini .c-timer { display: none; }
+.island.mini .c-idle { justify-content: space-between; padding: 0 14px; }
 .tab[hidden] { display: none; }
 
 /* ---------- Activité en cours (téléchargement…) ---------- */
