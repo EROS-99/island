@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+  <link rel="stylesheet" href="dock.css">
+  <title>Dock Island</title>
+</head>
+<body>
+  <div id="dock" class="dock">
+    <button id="start" class="cell start" title="Démarrer">
+      <svg viewBox="0 0 24 24"><rect x="3" y="3" width="8.5" height="8.5" rx="1.2"/><rect x="12.5" y="3" width="8.5" height="8.5" rx="1.2"/><rect x="3" y="12.5" width="8.5" height="8.5" rx="1.2"/><rect x="12.5" y="12.5" width="8.5" height="8.5" rx="1.2"/></svg>
+    </button>
+    <span class="sep"></span>
+    <div id="pins" class="group"></div>
+    <span id="sep2" class="sep" hidden></span>
+    <div id="running" class="group"></div>
+    <button id="add" class="cell add" title="Ajouter une appli au dock">+</button>
+  </div>
+  <script src="dock-ui.js"></script>
+</body>
+</html>

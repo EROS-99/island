@@ -50,6 +50,17 @@ contextBridge.exposeInMainWorld('islandApi', {
   idleTest: () => ipcRenderer.send('idle:test'),
   onIdleTest: (cb) => ipcRenderer.on('idle:test', () => cb()),
 
+  // Dock (barre des tâches)
+  onDock: (cb) => ipcRenderer.on('dock:state', (_e, st) => cb(st)),
+  dockClick: (key) => ipcRenderer.send('dock:click', key),
+  dockMenu: (key) => ipcRenderer.send('dock:menu', key),
+  dockStart: () => ipcRenderer.send('dock:start'),
+  dockWidth: (w) => ipcRenderer.send('dock:width', w),
+  dockReorder: (ids) => ipcRenderer.send('dock:reorder', ids),
+  dockDropFiles: (paths) => ipcRenderer.send('dock:dropFiles', paths),
+  dockAddPin: () => ipcRenderer.invoke('dock:addPin'),
+  dockReimport: () => ipcRenderer.send('dock:reimport'),
+
   // Textes copiés
   clipList: () => ipcRenderer.invoke('clip:list'),
   clipCopy: (id) => ipcRenderer.invoke('clip:copy', id),

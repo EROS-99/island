@@ -1,0 +1,317 @@
+// Dock Island : barre des tâches en verre, flottante et arrondie.
+// - applis épinglées (importées de la barre Windows au premier lancement)
+// - fenêtres ouvertes (via taskbar.ps1)
+// - option : masquer automatiquement la barre des tâches de Windows
+const { app, BrowserWindow, screen, ipcMain, Menu, shell, nativeImage, dialog } = require('electron');
+const { spawn } = require('child_process');
+const readline = require('readline');
+const fs = require('fs');
+const path = require('path');
+
+const SCRIPT = path.join(__dirname, 'taskbar.ps1').replace('app.asar', 'app.asar.unpacked');
+const PINNED_DIR = path.join(process.env.APPDATA || '', 'Microsoft', 'Internet Explorer', 'Quick Launch', 'User Pinned', 'TaskBar');
+
+const SIZES = { small: 40, medium: 48, large: 56 };   // hauteur d'une case d'icône
+
+let settings = null;
+let log = console.log;
+let win = null;
+let proc = null;
+let stopping = false;
+let windows = [];       // fenêtres ouvertes
+let pins = [];          // [{ id, name, path (exe ou .lnk), exe (cible) }]
+const icons = new Map();
+let hiddenForFullscreen = false;
+let lastBounds = '';
+
+const pinsFile = () => path.join(app.getPath('userData'), 'dock.json');
+const norm = (p) => (p || '').toLowerCase();
+
+// ---------- Applis épinglées ----------
+function loadPins() {
+  try { pins = JSON.parse(fs.readFileSync(pinsFile(), 'utf8')); return; } catch { }
+  pins = importWindowsPins();
+  savePins();
+}
+function savePins() { try { fs.writeFileSync(pinsFile(), JSON.stringify(pins, null, 2)); } catch { } }
+
+function resolve(p) {
+  if (/\.lnk$/i.test(p) && process.platform === 'win32') {
+    try {
+      const l = shell.readShortcutLink(p);
+      return { exe: l.target || '', icon: l.icon || l.target || p };
+    } catch { }
+  }
+  return { exe: p, icon: p };
+}
+
+function makePin(p) {
+  const r = resolve(p);
+  return { id: Date.now() + Math.random(), name: path.basename(p).replace(/\.(lnk|exe)$/i, ''), path: p, exe: r.exe, icon: r.icon };
+}
+
+function importWindowsPins() {
+  let files = [];
+  try { files = fs.readdirSync(PINNED_DIR).filter((f) => /\.lnk$/i.test(f)); } catch { }
+  const list = files.map((f) => makePin(path.join(PINNED_DIR, f)));
+  // L'Explorateur de fichiers n'est souvent pas dans ce dossier : on l'ajoute en premier
+  const explorer = path.join(process.env.WINDIR || 'C:\\Windows', 'explorer.exe');
+  if (process.platform === 'win32' && !list.some((p) => norm(p.exe).endsWith('explorer.exe'))) {
+    list.unshift({ ...makePin(explorer), name: 'Explorateur de fichiers' });
+  }
+  log('[dock]', list.length, 'appli(s) épinglée(s) importée(s) depuis la barre Windows');
+  return list;
+}
+
+async function iconFor(p) {
+  if (!p) return null;
+  if (icons.has(p)) return icons.get(p);
+  let url = null;
+  try {
+    const img = await app.getFileIcon(p, { size: 'large' });
+    if (!img.isEmpty()) url = img.toDataURL();
+  } catch { }
+  icons.set(p, url);
+  return url;
+}
+
+// ---------- Ce que le dock affiche ----------
+async function state() {
+  const items = [];
+  const used = new Set();
+  for (const p of pins) {
+    const wins = windows.filter((w) => w.exe && norm(w.exe) === norm(p.exe));
+    wins.forEach((w) => used.add(w.hwnd));
+    items.push({
+      key: 'pin:' + p.id, pinId: p.id, name: p.name, pinned: true,
+      icon: await iconFor(p.icon || p.exe || p.path),
+      windows: wins.map(slim), active: wins.some((w) => w.active)
+    });
+  }
+  // Fenêtres ouvertes d'applis non épinglées, regroupées par programme
+  const groups = new Map();
+  for (const w of windows) {
+    if (used.has(w.hwnd)) continue;
+    const k = norm(w.exe) || 'hwnd:' + w.hwnd;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(w);
+  }
+  for (const [k, wins] of groups) {
+    const exe = wins[0].exe;
+    items.push({
+      key: 'run:' + k, exe, name: exe ? path.basename(exe).replace(/\.exe$/i, '') : wins[0].title, pinned: false,
+      icon: await iconFor(exe), windows: wins.map(slim), active: wins.some((w) => w.active)
+    });
+  }
+  return { items, size: settings.get('dock.size'), style: settings.get('dock.style') };
+}
+const slim = (w) => ({ hwnd: w.hwnd, title: w.title, minimized: w.minimized, active: w.active });
+
+let lastItems = [];     // dernières cases envoyées (pour retrouver ce qui a été cliqué)
+async function push() {
+  if (!win || win.isDestroyed()) return;
+  const st = await state();
+  lastItems = st.items;
+  win.webContents.send('dock:state', st);
+}
+
+// ---------- Fenêtre du dock ----------
+function place(width) {
+  if (!win || win.isDestroyed()) return;
+  const d = screen.getPrimaryDisplay();
+  const cell = SIZES[settings.get('dock.size')] || SIZES.medium;
+  const h = cell + 20;
+  const w = Math.min(Math.max(Math.round(width || 200), 120), d.workArea.width - 40);
+  const margin = settings.get('dock.margin');
+  // Au-dessus de la barre Windows si elle est visible, sinon près du bord de l'écran
+  const bottom = settings.get('dock.hideWindowsTaskbar') ? d.bounds.y + d.bounds.height : d.workArea.y + d.workArea.height;
+  const b = { x: Math.round(d.bounds.x + (d.bounds.width - w) / 2), y: bottom - h - margin, width: w, height: h };
+  const key = JSON.stringify(b);
+  if (key === lastBounds) return;
+  lastBounds = key;
+  win.setBounds(b);
+}
+
+function createWindow() {
+  const acrylic = settings.get('dock.style') === 'acrylic';
+  win = new BrowserWindow({
+    width: 300, height: 68,
+    frame: false,
+    transparent: !acrylic,
+    backgroundColor: acrylic ? '#00000000' : undefined,
+    resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false,
+    skipTaskbar: true, alwaysOnTop: true, show: false, hasShadow: acrylic,
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false }
+  });
+  // Flou réel de Windows 11 (si disponible)
+  if (acrylic && typeof win.setBackgroundMaterial === 'function') {
+    try { win.setBackgroundMaterial('acrylic'); } catch (e) { log('[dock] flou indisponible :', e.message); }
+  }
+  win.setAlwaysOnTop(true, 'pop-up-menu');
+  win.loadFile(path.join(__dirname, 'dock.html'));
+  win.once('ready-to-show', () => { place(); if (!hiddenForFullscreen) win.showInactive(); push(); });
+  win.on('closed', () => { win = null; });
+}
+
+// ---------- Pont avec Windows ----------
+function send(cmd) {
+  if (proc && proc.stdin.writable) proc.stdin.write(JSON.stringify(cmd) + '\n');
+}
+
+function startBridge() {
+  if (process.platform !== 'win32' || proc) return;
+  stopping = false;
+  proc = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', SCRIPT,
+    '-ParentPid', String(process.pid)], { windowsHide: true });
+  readline.createInterface({ input: proc.stdout }).on('line', (line) => {
+    let ev;
+    try { ev = JSON.parse(line); } catch { return; }
+    if (ev.type === 'ready') {
+      log('[dock] actif · barre Windows', ev.autohide ? 'déjà masquée automatiquement' : 'visible');
+      if (settings.get('dock.hideWindowsTaskbar')) send({ cmd: 'autohide', on: true });
+    } else if (ev.type === 'windows') {
+      windows = (ev.list || []).filter((w) => w && w.hwnd);
+      push();
+    } else if (ev.type === 'error') log('[dock] erreur :', ev.message);
+  });
+  proc.stderr.on('data', (d) => log('[dock]', d.toString().trim()));
+  proc.on('exit', (code) => {
+    proc = null;
+    if (!stopping) { log('[dock] arrêté (code ' + code + '), relance dans 5 s'); setTimeout(startBridge, 5000); }
+  });
+}
+
+function stopBridge() {
+  stopping = true;
+  if (proc) {
+    // On ferme l'entrée : le script remet la barre Windows comme avant, puis s'arrête
+    try { proc.stdin.write(JSON.stringify({ cmd: 'restore' }) + '\n'); proc.stdin.end(); } catch { }
+    const p = proc;
+    setTimeout(() => { try { p.kill(); } catch { } }, 3000);
+    proc = null;
+  }
+}
+
+// ---------- Actions ----------
+function launch(pin) {
+  const target = pin.path || pin.exe;
+  log('[dock] lancement :', pin.name);
+  shell.openPath(target).then((err) => { if (err) log('[dock] impossible de lancer', target, ':', err); });
+}
+
+function clickItem(key) {
+  const st = lastItems.find((i) => i.key === key);
+  if (!st) return;
+  if (!st.windows.length) {
+    const pin = pins.find((p) => p.id === st.pinId);
+    if (pin) launch(pin);
+    return;
+  }
+  if (st.windows.length === 1) {
+    const w = st.windows[0];
+    // Déjà au premier plan : on réduit (comme la barre Windows)
+    send({ cmd: w.active && !w.minimized ? 'minimize' : 'activate', hwnd: w.hwnd });
+    return;
+  }
+  // Plusieurs fenêtres : on passe à la suivante
+  const i = st.windows.findIndex((w) => w.active);
+  const next = st.windows[(i + 1) % st.windows.length];
+  send({ cmd: 'activate', hwnd: next.hwnd });
+}
+
+function contextMenu(key) {
+  const st = lastItems.find((i) => i.key === key);
+  if (!st || !win) return;
+  const tpl = [];
+  for (const w of st.windows) {
+    tpl.push({ label: (w.title.length > 50 ? w.title.slice(0, 50) + '…' : w.title), click: () => send({ cmd: 'activate', hwnd: w.hwnd }) });
+  }
+  if (st.windows.length) tpl.push({ type: 'separator' });
+  if (st.pinned) {
+    const pin = pins.find((p) => p.id === st.pinId);
+    tpl.push({ label: 'Ouvrir une nouvelle fenêtre', click: () => pin && launch(pin) });
+    tpl.push({ label: 'Retirer du dock', click: () => { pins = pins.filter((p) => p.id !== st.pinId); savePins(); push(); } });
+  } else if (st.exe) {
+    tpl.push({ label: 'Épingler au dock', click: () => { pins.push({ ...makePin(st.exe), name: st.name }); savePins(); push(); } });
+  }
+  if (st.windows.length) {
+    tpl.push({ label: st.windows.length > 1 ? 'Fermer toutes les fenêtres' : 'Fermer la fenêtre',
+      click: () => st.windows.forEach((w) => send({ cmd: 'close', hwnd: w.hwnd })) });
+  }
+  Menu.buildFromTemplate(tpl).popup({ window: win });
+}
+
+async function addPinDialog(parent) {
+  const res = await dialog.showOpenDialog(parent || win, {
+    title: 'Ajouter une appli au dock', properties: ['openFile'],
+    defaultPath: path.join(process.env.ProgramData || 'C:\\ProgramData', 'Microsoft', 'Windows', 'Start Menu', 'Programs'),
+    filters: [{ name: 'Applis et raccourcis', extensions: ['exe', 'lnk'] }]
+  });
+  if (res.canceled || !res.filePaths[0]) return false;
+  pins.push(makePin(res.filePaths[0]));
+  savePins();
+  push();
+  return true;
+}
+
+// ---------- IPC ----------
+ipcMain.on('dock:click', (_e, key) => clickItem(key));
+ipcMain.on('dock:menu', (_e, key) => contextMenu(key));
+ipcMain.on('dock:start', () => send({ cmd: 'start' }));
+ipcMain.on('dock:width', (_e, w) => place(w));
+ipcMain.on('dock:reorder', (_e, ids) => {
+  const byId = new Map(pins.map((p) => [String(p.id), p]));
+  const next = ids.map((id) => byId.get(String(id))).filter(Boolean);
+  if (next.length === pins.length) { pins = next; savePins(); push(); }
+});
+ipcMain.on('dock:dropFiles', (_e, paths) => {
+  for (const p of paths || []) if (/\.(exe|lnk)$/i.test(p) && fs.existsSync(p)) pins.push(makePin(p));
+  savePins();
+  push();
+});
+ipcMain.handle('dock:addPin', (e) => addPinDialog(BrowserWindow.fromWebContents(e.sender)));
+ipcMain.on('dock:reimport', () => { pins = importWindowsPins(); savePins(); push(); });
+
+// ---------- Démarrage / arrêt du module ----------
+function enable() {
+  if (!win) createWindow();
+  startBridge();
+}
+function disable() {
+  stopBridge();
+  if (win && !win.isDestroyed()) win.close();
+  win = null;
+  lastBounds = '';
+}
+
+function init(s, logger) {
+  settings = s;
+  log = logger;
+  loadPins();
+  if (settings.get('dock.enabled')) enable();
+
+  settings.onChange((key, value) => {
+    if (key === 'dock.enabled') value ? enable() : disable();
+    if (!settings.get('dock.enabled')) return;
+    if (key === 'dock.style') { if (win) { win.destroy(); win = null; lastBounds = ''; } createWindow(); }
+    if (key === 'dock.size' || key === 'dock.margin') { lastBounds = ''; push(); }
+    if (key === 'dock.hideWindowsTaskbar') {
+      send({ cmd: 'autohide', on: value });
+      lastBounds = '';
+      setTimeout(() => push(), 600);   // la zone de travail change : on replace le dock
+    }
+  });
+  screen.on('display-metrics-changed', () => { lastBounds = ''; push(); });
+}
+
+// Plein écran : le dock se cache comme la pilule
+function setFullscreen(hidden) {
+  hiddenForFullscreen = hidden;
+  if (!win || win.isDestroyed()) return;
+  if (hidden) win.hide(); else win.showInactive();
+}
+
+// Pour l'aperçu / les tests : remplace la liste des fenêtres
+function _testWindows(list) { windows = list; push(); }
+
+module.exports = { init, stop: disable, setFullscreen, _testWindows, isOpen: () => !!win };

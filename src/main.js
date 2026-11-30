@@ -11,6 +11,7 @@ const settings = require('./settings');
 const { DownloadWatcher } = require('./downloads');
 const { DeviceWatcher } = require('./devices');
 const { KeyWatcher } = require('./keys');
+const dock = require('./dock');
 const clips = require('./clipboard');
 
 // Zone transparente qui contient la pilule (taille max ouverte + marge pour l'ombre)
@@ -110,6 +111,7 @@ function handleScreenState(fs) {
   hiddenForFullscreen = hide;
   log(hide ? '[écran] plein écran détecté : pilule masquée' : '[écran] fin du plein écran');
   updateVisibility();
+  dock.setFullscreen(hide);
 }
 
 // ---------- Fenêtre des paramètres ----------
@@ -473,6 +475,9 @@ if (!app.requestSingleInstanceLock()) {
     }, log);
     keys.start();
 
+    // Dock (barre des tâches)
+    dock.init(settings, log);
+
     // Recentrer si l'écran change (résolution, 2e écran…)
     screen.on('display-metrics-changed', placeWindow);
 
@@ -482,6 +487,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('before-quit', () => {
     for (const w of [media, notifs, downloads, devices, keys]) if (w) w.stop();
+    dock.stop();   // remet la barre Windows comme avant
     clips.stop();
   });
   app.on('window-all-closed', () => app.quit());

@@ -1,0 +1,189 @@
+﻿# Pont entre le dock Island et Windows :
+# - liste des fenêtres ouvertes (titre, programme, active, réduite)
+# - commandes : activer / réduire / fermer une fenêtre, ouvrir le menu Démarrer,
+#   masquer automatiquement la barre des tâches de Windows (et la remettre comme avant)
+# Une ligne JSON par événement sur la sortie, une commande JSON par ligne en entrée.
+param([int]$ParentPid = 0)
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
+
+Add-Type -Language CSharp -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace IslandDock {
+  public class Win {
+    public long hwnd; public string title; public string exe; public int pid;
+    public bool minimized; public bool active;
+  }
+
+  public static class Native {
+    delegate bool EnumProc(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumProc cb, IntPtr l);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+    [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int idx);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out int pid);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int val, int size);
+    [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr h, int flags, StringBuilder s, ref int size);
+
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int l, t, r, b; }
+    [StructLayout(LayoutKind.Sequential)] public struct APPBARDATA {
+      public int cbSize; public IntPtr hWnd; public uint uCallbackMessage; public uint uEdge; public RECT rc; public IntPtr lParam;
+    }
+    [DllImport("shell32.dll")] static extern IntPtr SHAppBarMessage(uint msg, ref APPBARDATA data);
+    [DllImport("user32.dll")] static extern IntPtr FindWindow(string cls, string title);
+
+    static string ExePath(int pid) {
+      IntPtr p = OpenProcess(0x1000, false, pid);   // PROCESS_QUERY_LIMITED_INFORMATION
+      if (p == IntPtr.Zero) return "";
+      try { var sb = new StringBuilder(1024); int n = sb.Capacity; return QueryFullProcessImageName(p, 0, sb, ref n) ? sb.ToString() : ""; }
+      finally { CloseHandle(p); }
+    }
+
+    // Applis du Microsoft Store : la vraie appli est une fenêtre enfant d'ApplicationFrameHost
+    static int RealPid(IntPtr h, int framePid) {
+      int found = framePid;
+      EnumChildWindows(h, (c, l) => {
+        int p; GetWindowThreadProcessId(c, out p);
+        if (p != framePid) { found = p; return false; }
+        return true;
+      }, IntPtr.Zero);
+      return found;
+    }
+
+    public static List<Win> List(int ignorePid) {
+      var list = new List<Win>();
+      IntPtr fg = GetForegroundWindow();
+      EnumWindows((h, l) => {
+        if (!IsWindowVisible(h)) return true;
+        if (GetWindow(h, 4) != IntPtr.Zero) return true;                  // a un propriétaire (boîte de dialogue)
+        int ex = GetWindowLong(h, -20);
+        if ((ex & 0x80) != 0) return true;                                  // WS_EX_TOOLWINDOW
+        int cloaked; DwmGetWindowAttribute(h, 14, out cloaked, 4);
+        if (cloaked != 0) return true;                                      // fenêtre cachée par Windows
+        var t = new StringBuilder(512); GetWindowText(h, t, 512);
+        if (t.Length == 0) return true;
+        var c = new StringBuilder(256); GetClassName(h, c, 256);
+        string cls = c.ToString();
+        if (cls == "Shell_TrayWnd" || cls == "Progman" || cls == "WorkerW" || cls == "Shell_SecondaryTrayWnd") return true;
+        int pid; GetWindowThreadProcessId(h, out pid);
+        if (pid == ignorePid) return true;
+        string exe = ExePath(pid);
+        if (exe.EndsWith("ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase)) {
+          int real = RealPid(h, pid);
+          if (real != pid) { pid = real; exe = ExePath(real); }
+        }
+        list.Add(new Win { hwnd = h.ToInt64(), title = t.ToString(), exe = exe, pid = pid, minimized = IsIconic(h), active = h == fg });
+        return true;
+      }, IntPtr.Zero);
+      return list;
+    }
+
+    public static void Activate(long hwnd) {
+      IntPtr h = new IntPtr(hwnd);
+      if (IsIconic(h)) ShowWindow(h, 9);                                   // SW_RESTORE
+      // Astuce classique : un appui sur Alt autorise le changement de fenêtre active
+      keybd_event(0x12, 0, 0, UIntPtr.Zero);
+      SetForegroundWindow(h);
+      keybd_event(0x12, 0, 2, UIntPtr.Zero);
+    }
+    public static void Minimize(long hwnd) { ShowWindow(new IntPtr(hwnd), 6); }
+    public static void Close(long hwnd) { PostMessage(new IntPtr(hwnd), 0x0010, IntPtr.Zero, IntPtr.Zero); }
+
+    public static void StartMenu() {
+      keybd_event(0x5B, 0, 0, UIntPtr.Zero);   // touche Windows
+      keybd_event(0x5B, 0, 2, UIntPtr.Zero);
+    }
+
+    // Masquage automatique de la barre des tâches de Windows
+    public static int GetAutoHide() {
+      var d = new APPBARDATA(); d.cbSize = Marshal.SizeOf(d);
+      return (int)SHAppBarMessage(4, ref d);   // ABM_GETSTATE : 1 = masquage auto
+    }
+    public static void SetAutoHide(bool on) {
+      var d = new APPBARDATA(); d.cbSize = Marshal.SizeOf(d);
+      d.hWnd = FindWindow("Shell_TrayWnd", null);
+      d.lParam = new IntPtr(on ? 1 : 2);       // ABS_AUTOHIDE / ABS_ALWAYSONTOP
+      SHAppBarMessage(10, ref d);              // ABM_SETSTATE
+    }
+  }
+}
+'@
+
+function Write-Json($obj) {
+  [Console]::Out.WriteLine(($obj | ConvertTo-Json -Compress -Depth 4))
+  [Console]::Out.Flush()
+}
+
+# État d'origine de la barre Windows, pour la remettre comme avant en quittant
+$origAutoHide = ([IslandDock.Native]::GetAutoHide() -band 1) -eq 1
+$weChanged = $false
+function Restore-Taskbar {
+  if ($script:weChanged) { [IslandDock.Native]::SetAutoHide($script:origAutoHide); $script:weChanged = $false }
+}
+
+$stdin = New-Object System.IO.StreamReader([Console]::OpenStandardInput())
+$pending = $stdin.ReadLineAsync()
+Write-Json @{ type = 'ready'; autohide = $origAutoHide }
+
+$lastSig = ''
+$tick = 0
+try {
+  while ($true) {
+    # --- Commandes du dock ---
+    if ($pending.IsCompleted) {
+      $line = $null
+      try { $line = $pending.Result } catch { }
+      if ($null -eq $line) { break }                       # Island s'est fermé
+      try {
+        $c = $line | ConvertFrom-Json
+        switch ($c.cmd) {
+          'activate' { [IslandDock.Native]::Activate([long]$c.hwnd) }
+          'minimize' { [IslandDock.Native]::Minimize([long]$c.hwnd) }
+          'close'    { [IslandDock.Native]::Close([long]$c.hwnd) }
+          'start'    { [IslandDock.Native]::StartMenu() }
+          'autohide' {
+            if ($c.on) { [IslandDock.Native]::SetAutoHide($true); $weChanged = $true }
+            else { Restore-Taskbar }
+          }
+          'restore'  { Restore-Taskbar }
+        }
+        $lastSig = ''                                        # renvoyer la liste tout de suite
+      } catch { Write-Json @{ type = 'error'; message = $_.Exception.Message } }
+      $pending = $stdin.ReadLineAsync()
+    }
+
+    # --- Fenêtres ouvertes (toutes les ~0,5 s, envoyées seulement si ça change) ---
+    try {
+      $wins = [IslandDock.Native]::List($ParentPid)
+      $sig = ($wins | ForEach-Object { "$($_.hwnd)|$($_.title)|$($_.minimized)|$($_.active)" }) -join "`n"
+      if ($sig -ne $lastSig) {
+        $lastSig = $sig
+        Write-Json @{ type = 'windows'; list = @($wins) }
+      }
+    } catch { Write-Json @{ type = 'error'; message = $_.Exception.Message } }
+
+    $tick++
+    if ($tick -ge 6) {
+      $tick = 0
+      if ($ParentPid -and -not (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue)) { break }
+    }
+    Start-Sleep -Milliseconds 500
+  }
+} finally {
+  Restore-Taskbar   # quoi qu'il arrive, la barre Windows est remise comme avant
+}

@@ -19,6 +19,7 @@ const ICON = {
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/>',
   bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
+  dock: '<rect x="2" y="15" width="20" height="6" rx="3"/><path d="M6 11V7M10 11V4M14 11V6M18 11V8"/>',
   brush: '<path d="M18.4 2.6a2 2 0 0 1 2.9 2.9L11 15.8 8.2 13z"/><path d="M7 14.5c-2 0-3.5 1.6-3.5 3.5 0 1.2-.8 2-2 2 1 1 2.4 1.5 3.8 1.5A4.2 4.2 0 0 0 9.5 17z"/>'
 };
 
@@ -73,6 +74,26 @@ const SECTIONS = [
         options: [[30, '30 s'], [60, '1 min'], [300, '5 min']] },
       { type: 'idleTest', when: (S) => S['idle.anim'] }
     ] }
+  ] },
+
+  { id: 'dock', label: 'Barre des tâches', icon: 'dock', color: '#30b0c7', groups: [
+    { title: 'Dock Island', rows: [
+      { type: 'toggle', key: 'dock.enabled', label: 'Afficher le dock', desc: 'Barre en verre, flottante et arrondie, avec tes applis' }
+    ], desc: 'Clic : ouvrir l\'appli, ou passer à sa fenêtre (re-clic = réduire). Clic droit : fenêtres, épingler, fermer. Glisse les icônes pour les réordonner, ou dépose un .exe / raccourci pour l\'ajouter.' },
+    { title: 'Style', rows: [
+      { type: 'segment', key: 'dock.style', label: 'Effet', options: [['glass', 'Verre Island'], ['acrylic', 'Flou réel (Windows 11)']] },
+      { type: 'segment', key: 'dock.size', label: 'Taille des icônes', options: [['small', 'Petite'], ['medium', 'Moyenne'], ['large', 'Grande']] },
+      { type: 'stepper', key: 'dock.margin', label: 'Écart avec le bas', min: 0, max: 40, step: 2, unit: 'px' }
+    ], when: (S) => S['dock.enabled'] },
+    { title: 'Barre des tâches de Windows', rows: [
+      { type: 'toggle', key: 'dock.hideWindowsTaskbar', label: 'Masquer la barre Windows',
+        desc: 'Elle réapparaît quand la souris touche le bas de l\'écran (Wi-Fi, son, notifications). Remise comme avant quand Island se ferme.' }
+    ], when: (S) => S['dock.enabled'] },
+    { title: 'Applis', rows: [
+      { type: 'action', label: 'Ajouter une appli', desc: 'Choisis un programme (.exe) ou un raccourci', text: 'Ajouter…', run: () => api.dockAddPin() },
+      { type: 'action', label: 'Reprendre les applis de Windows', desc: 'Remplace le dock par les applis épinglées à la barre Windows', text: 'Réimporter',
+        run: () => { api.dockReimport(); toast('Applis réimportées'); } }
+    ], when: (S) => S['dock.enabled'] }
   ] },
 
   { id: 'activity', label: 'Activités', icon: 'bolt', color: '#ff9f0a', groups: [
@@ -256,6 +277,15 @@ const builders = {
     plus.addEventListener('click', () => change(r.step));
     st.append(minus, val, plus);
     row.appendChild(st);
+    return row;
+  },
+
+  action(r) {
+    const row = el('div', 'row');
+    row.appendChild(labelBox(r.label, r.desc));
+    const b = el('button', 'btn', r.text);
+    b.addEventListener('click', () => r.run());
+    row.appendChild(b);
     return row;
   },
 
@@ -538,6 +568,7 @@ function renderPage() {
   const scroll = document.querySelector('.content').scrollTop;
   body.textContent = '';
   for (const g of sec.groups) {
+    if (g.when && !g.when(S)) continue;
     const group = el('div', 'group');
     if (g.title) group.appendChild(el('div', 'group-title', g.title));
     const card = el('div', 'card');

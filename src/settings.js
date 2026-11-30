@@ -29,6 +29,13 @@ const DEFAULTS = {
   'activity.capslock': true,
   'activity.copy': true,
 
+  // Dock (barre des tâches)
+  'dock.enabled': false,
+  'dock.style': 'glass',             // glass (verre Island) | acrylic (flou réel Windows 11)
+  'dock.size': 'medium',             // small | medium | large
+  'dock.margin': 8,                  // écart avec le bas de l'écran (px)
+  'dock.hideWindowsTaskbar': false,  // masquage auto de la barre Windows
+
   // Textes copiés
   'clip.enabled': true,
   'clip.max': 30,
@@ -106,7 +113,9 @@ function save() {
 const ENUMS = {
   'appearance.position': ['center', 'left', 'right'],
   'appearance.style': ['black', 'glass'],
-  'appearance.glass': ['light', 'medium', 'strong']
+  'appearance.glass': ['light', 'medium', 'strong'],
+  'dock.style': ['glass', 'acrylic'],
+  'dock.size': ['small', 'medium', 'large']
 };
 
 // La valeur doit avoir le même type que la valeur par défaut
@@ -116,6 +125,7 @@ function valid(key, value) {
   if (ENUMS[key]) return ENUMS[key].includes(value);
   if (key === 'size') return value === 'auto' || [1, 1.15, 1.3, 1.5].includes(value);
   if (key === 'appearance.offsetY') return Number.isFinite(value) && value >= 0 && value <= 80;
+  if (key === 'dock.margin') return Number.isFinite(value) && value >= 0 && value <= 40;
   if (Array.isArray(def)) return Array.isArray(value) && value.every((v) => typeof v === 'string');
   if (key === 'idle.focus') {
     return value && [value.x, value.y].every((n) => Number.isFinite(n) && n >= 0 && n <= 1)

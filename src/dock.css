@@ -1,0 +1,61 @@
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body {
+  width: 100%; height: 100%; background: transparent; overflow: hidden; user-select: none;
+  font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+}
+:root { --cell: 48px; }
+
+/* Le dock : verre, flottant, arrondi */
+.dock {
+  position: absolute; left: 0; right: 0; top: 0; bottom: 0;
+  display: flex; align-items: center; gap: 4px; padding: 0 10px;
+  border-radius: 18px;
+  background:
+    linear-gradient(135deg, rgba(255,255,255,.16), rgba(255,255,255,.03) 50%, rgba(255,255,255,.08)),
+    rgba(20, 20, 28, .62);
+  border: 1px solid rgba(255,255,255,.18);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.25);
+}
+/* Flou réel de Windows : la fenêtre floute déjà, le dock est juste teinté */
+body.acrylic .dock { background: rgba(20, 20, 28, .25); border-color: rgba(255,255,255,.12); border-radius: 8px; }
+
+.group { display: flex; align-items: center; gap: 4px; }
+.sep { width: 1px; height: calc(var(--cell) * .55); background: rgba(255,255,255,.22); margin: 0 4px; flex: none; }
+.sep[hidden] { display: none; }
+
+.cell {
+  position: relative; width: var(--cell); height: var(--cell); flex: none;
+  border: none; border-radius: 12px; background: transparent; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  transition: background .15s, transform .15s cubic-bezier(.3, 1.6, .5, 1);
+}
+.cell:hover { background: rgba(255,255,255,.12); transform: translateY(-2px) scale(1.06); }
+.cell:active { transform: scale(.92); }
+.cell img { width: calc(var(--cell) * .62); height: calc(var(--cell) * .62); pointer-events: none; }
+.cell .letter {
+  width: calc(var(--cell) * .62); height: calc(var(--cell) * .62); border-radius: 9px;
+  display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 700;
+  font-size: calc(var(--cell) * .3); background: #5e5ce6;
+}
+.cell.active { background: rgba(255,255,255,.14); }
+
+/* Indicateur sous l'icône : point = ouverte, trait = au premier plan */
+.cell .ind {
+  position: absolute; bottom: 3px; left: 50%; height: 3px; width: 5px; border-radius: 2px;
+  transform: translateX(-50%); background: rgba(255,255,255,.6); transition: width .2s, background .2s;
+}
+.cell.multi .ind { width: 10px; }
+.cell.active .ind { width: 16px; background: #64d2ff; }
+.cell.minimized .ind { background: rgba(255,255,255,.35); }
+
+.start svg { width: calc(var(--cell) * .46); height: calc(var(--cell) * .46); fill: #64d2ff; }
+.add { color: rgba(255,255,255,.55); font-size: calc(var(--cell) * .45); font-weight: 300; width: calc(var(--cell) * .7); }
+.add:hover { color: #fff; }
+
+/* Lancement : petit rebond */
+.cell.launching { animation: bounce .55s ease 2; }
+@keyframes bounce { 0%, 100% { transform: translateY(0); } 40% { transform: translateY(-8px); } }
+
+/* Glisser pour réordonner / déposer une appli */
+.cell.dragging { opacity: .35; }
+.dock.drop { border-color: #64d2ff; }
