@@ -83,6 +83,8 @@ const SECTIONS = [
     { title: 'Style', rows: [
       { type: 'segment', key: 'dock.style', label: 'Effet', options: [['glass', 'Verre Island'], ['acrylic', 'Flou réel (Windows 11)']] },
       { type: 'segment', key: 'dock.size', label: 'Taille des icônes', options: [['small', 'Petite'], ['medium', 'Moyenne'], ['large', 'Grande']] },
+      { type: 'segment', key: 'dock.maxApps', label: 'Applis visibles', desc: 'Au-delà, elles passent dans le bouton •••',
+        options: [[0, 'Auto'], [6, '6'], [8, '8'], [10, '10'], [12, '12'], [16, '16']] },
       { type: 'stepper', key: 'dock.margin', label: 'Écart avec le bas', min: 0, max: 40, step: 2, unit: 'px' }
     ], when: (S) => S['dock.enabled'] },
     { title: 'Barre des tâches de Windows', rows: [

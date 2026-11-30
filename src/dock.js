@@ -16,6 +16,7 @@ const SIZES = { small: 40, medium: 48, large: 56 };   // hauteur d'une case d'ic
 let settings = null;
 let log = console.log;
 let win = null;
+let overflowWin = null;     // panneau des applis en trop (bouton ⋯)
 let proc = null;
 let stopping = false;
 let windows = [];       // fenêtres ouvertes
@@ -132,7 +133,10 @@ async function state() {
       icon: await bestIcon(exe, null), windows: wins.map(slim), active: wins.some((w) => w.active)
     });
   }
-  return { items, size: settings.get('dock.size'), style: settings.get('dock.style'), replace: settings.get('dock.replace') };
+  return {
+    items, size: settings.get('dock.size'), style: settings.get('dock.style'),
+    replace: settings.get('dock.replace'), maxSlots: maxSlots()
+  };
 }
 const slim = (w) => ({ hwnd: w.hwnd, title: w.title, minimized: w.minimized, active: w.active });
 
@@ -142,6 +146,55 @@ async function push() {
   const st = await state();
   lastItems = st.items;
   win.webContents.send('dock:state', st);
+}
+
+// ---------- Nombre d'applis visibles (comme Windows : au-delà, bouton ⋯) ----------
+function maxSlots() {
+  const chosen = settings.get('dock.maxApps');
+  if (chosen) return chosen;
+  // Automatique : ce qui tient dans 70 % de la largeur de l'écran, une fois retirés
+  // Démarrer, la zone système et les boutons + / ⋯
+  const d = screen.getPrimaryDisplay();
+  const cell = (SIZES[settings.get('dock.size')] || SIZES.medium) + 4;
+  const fixed = 380 + cell * 3;
+  return Math.max(4, Math.min(24, Math.floor((d.workArea.width * 0.7 - fixed) / cell)));
+}
+
+// ---------- Panneau ⋯ ----------
+function openOverflow(keys, anchor) {
+  closeOverflow();
+  if (!win || !keys || !keys.length) return;
+  const cell = (SIZES[settings.get('dock.size')] || SIZES.medium) + 6;
+  const cols = Math.min(keys.length, 6);
+  const rows = Math.ceil(keys.length / cols);
+  const w = cols * cell + 24;
+  const h = rows * cell + 24;
+  const db = win.getBounds();
+  const cx = db.x + (anchor ? anchor.x + anchor.width / 2 : db.width / 2);
+  const d = screen.getPrimaryDisplay().workArea;
+  const x = Math.round(Math.min(Math.max(cx - w / 2, d.x + 8), d.x + d.width - w - 8));
+  overflowWin = new BrowserWindow({
+    x, y: db.y - h - 8, width: w, height: h,
+    frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false,
+    skipTaskbar: true, alwaysOnTop: true, show: false, hasShadow: false,
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false }
+  });
+  overflowWin.setAlwaysOnTop(true, 'pop-up-menu');
+  overflowWin.loadFile(path.join(__dirname, 'dock-overflow.html'));
+  overflowWin.once('ready-to-show', () => {
+    if (!overflowWin) return;
+    overflowWin.webContents.send('dock:overflowItems', {
+      items: lastItems.filter((i) => keys.includes(i.key)), size: settings.get('dock.size')
+    });
+    overflowWin.show();
+    overflowWin.focus();
+  });
+  overflowWin.on('blur', closeOverflow);   // clic ailleurs : le panneau se ferme
+  overflowWin.on('closed', () => { overflowWin = null; });
+}
+function closeOverflow() {
+  if (overflowWin && !overflowWin.isDestroyed()) overflowWin.close();
+  overflowWin = null;
 }
 
 // ---------- Fenêtre du dock ----------
@@ -291,8 +344,9 @@ async function addPinDialog(parent) {
 }
 
 // ---------- IPC ----------
-ipcMain.on('dock:click', (_e, key) => clickItem(key));
+ipcMain.on('dock:click', (e, key) => { clickItem(key); if (overflowWin && e.sender === overflowWin.webContents) closeOverflow(); });
 ipcMain.on('dock:menu', (_e, key) => contextMenu(key));
+ipcMain.on('dock:overflow', (_e, keys, anchor) => (overflowWin ? closeOverflow() : openOverflow(keys, anchor)));
 ipcMain.on('dock:start', () => send({ cmd: 'start' }));
 // Zone système du dock : raccourcis de Windows
 const SYS_KEYS = {
@@ -324,6 +378,7 @@ function enable() {
   startBridge();
 }
 function disable() {
+  closeOverflow();
   stopBridge();
   if (win && !win.isDestroyed()) win.close();
   win = null;
@@ -340,7 +395,7 @@ function init(s, logger) {
     if (key === 'dock.enabled') value ? enable() : disable();
     if (!settings.get('dock.enabled')) return;
     if (key === 'dock.style') { if (win) { win.destroy(); win = null; lastBounds = ''; } createWindow(); }
-    if (key === 'dock.size' || key === 'dock.margin') { lastBounds = ''; push(); }
+    if (key === 'dock.size' || key === 'dock.margin' || key === 'dock.maxApps') { lastBounds = ''; push(); }
     if (key === 'dock.replace') {
       send({ cmd: 'replace', on: value });
       lastBounds = '';

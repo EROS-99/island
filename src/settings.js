@@ -34,6 +34,7 @@ const DEFAULTS = {
   'dock.style': 'glass',             // glass (verre Island) | acrylic (flou réel Windows 11)
   'dock.size': 'medium',             // small | medium | large
   'dock.margin': 8,                  // écart avec le bas de l'écran (px)
+  'dock.maxApps': 0,                 // applis visibles avant le bouton ⋯ (0 = automatique selon l'écran)
   'dock.replace': true,              // le dock remplace la barre Windows (cachée)
 
   // Textes copiés
@@ -126,6 +127,7 @@ function valid(key, value) {
   if (key === 'size') return value === 'auto' || [1, 1.15, 1.3, 1.5].includes(value);
   if (key === 'appearance.offsetY') return Number.isFinite(value) && value >= 0 && value <= 80;
   if (key === 'dock.margin') return Number.isFinite(value) && value >= 0 && value <= 40;
+  if (key === 'dock.maxApps') return [0, 6, 8, 10, 12, 16].includes(value);
   if (Array.isArray(def)) return Array.isArray(value) && value.every((v) => typeof v === 'string');
   if (key === 'idle.focus') {
     return value && [value.x, value.y].every((n) => Number.isFinite(n) && n >= 0 && n <= 1)
