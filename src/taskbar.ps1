@@ -76,6 +76,24 @@ namespace IslandDock {
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SHGetFileInfo(string path, uint attr, ref SHFILEINFO info, uint size, uint flags);
     [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
 
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern uint ExtractIconEx(string file, int index, IntPtr[] large, IntPtr[] small, uint n);
+
+    static string ToPng(IntPtr hIcon) {
+      using (var bmp = Icon.FromHandle(hIcon).ToBitmap())
+      using (var ms = new MemoryStream()) { bmp.Save(ms, ImageFormat.Png); return Convert.ToBase64String(ms.ToArray()); }
+    }
+
+    // Icône n° index d'un .exe / .dll / .ico (sans flèche de raccourci)
+    public static string ResourceIconPng(string path, int index) {
+      var large = new IntPtr[1]; var small = new IntPtr[1];
+      if (ExtractIconEx(path, index, large, small, 1) == 0 || large[0] == IntPtr.Zero) {
+        if (small[0] != IntPtr.Zero) DestroyIcon(small[0]);
+        return "";
+      }
+      try { return ToPng(large[0]); } catch { return ""; }
+      finally { DestroyIcon(large[0]); if (small[0] != IntPtr.Zero) DestroyIcon(small[0]); }
+    }
+
     public static string FileIconPng(string path) {
       var info = new SHFILEINFO();
       SHGetFileInfo(path, 0, ref info, (uint)Marshal.SizeOf(info), 0x100);   // SHGFI_ICON | SHGFI_LARGEICON
@@ -96,6 +114,33 @@ namespace IslandDock {
       while ((s = FindWindowEx(IntPtr.Zero, s, "Shell_SecondaryTrayWnd", null)) != IntPtr.Zero) l.Add(s);
       return l;
     }
+    [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int idx, int val);
+    [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint flags);
+
+    // Rend la barre Windows invisible (mais toujours là) : sert à ouvrir le panneau
+    // des icônes cachées sans voir la barre apparaître
+    public static void TrayTransparent(bool on) {
+      foreach (var t in Trays()) {
+        int ex = GetWindowLong(t, -20);
+        if (on) {
+          SetWindowLong(t, -20, ex | 0x80000);                  // WS_EX_LAYERED
+          SetLayeredWindowAttributes(t, 0, 0, 2);               // opacité 0
+        } else if ((ex & 0x80000) != 0) {
+          SetLayeredWindowAttributes(t, 0, 255, 2);
+          SetWindowLong(t, -20, ex & ~0x80000);
+        }
+      }
+    }
+
+    // Le panneau des icônes cachées est-il ouvert ? (Windows 11, puis Windows 10)
+    public static bool OverflowOpen() {
+      foreach (var cls in new[] { "TopLevelWindowForOverflowXamlIsland", "NotifyIconOverflowWindow" }) {
+        IntPtr h = FindWindow(cls, null);
+        if (h != IntPtr.Zero && IsWindowVisible(h)) return true;
+      }
+      return false;
+    }
+
     public static bool TrayVisible() { foreach (var t in Trays()) if (IsWindowVisible(t)) return true; return false; }
     public static void ShowTray(bool show) { foreach (var t in Trays()) ShowWindow(t, show ? 5 : 0); }
 
@@ -167,6 +212,26 @@ namespace IslandDock {
       keybd_event(0x5B, 0, 2, UIntPtr.Zero);
     }
 
+    // Le dock déclaré comme "barre" auprès de Windows : sa place est réservée en bas de l'écran,
+    // les fenêtres agrandies s'arrêtent au-dessus (même technique que la barre des tâches)
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
+    public static void AppBarSet(long hwnd, int height) {
+      var d = new APPBARDATA(); d.cbSize = Marshal.SizeOf(d);
+      d.hWnd = new IntPtr(hwnd); d.uCallbackMessage = 0x8001;
+      SHAppBarMessage(0, ref d);                              // ABM_NEW (sans effet si déjà déclaré)
+      int sw = GetSystemMetrics(0), sh = GetSystemMetrics(1);
+      d.uEdge = 3;                                            // ABE_BOTTOM
+      d.rc.l = 0; d.rc.r = sw; d.rc.t = sh - height; d.rc.b = sh;
+      SHAppBarMessage(2, ref d);                              // ABM_QUERYPOS
+      d.rc.t = d.rc.b - height;
+      SHAppBarMessage(3, ref d);                              // ABM_SETPOS
+    }
+    public static void AppBarRemove(long hwnd) {
+      var d = new APPBARDATA(); d.cbSize = Marshal.SizeOf(d);
+      d.hWnd = new IntPtr(hwnd);
+      SHAppBarMessage(1, ref d);                              // ABM_REMOVE
+    }
+
     // Masquage automatique de la barre des tâches de Windows
     public static int GetAutoHide() {
       var d = new APPBARDATA(); d.cbSize = Marshal.SizeOf(d);
@@ -192,8 +257,23 @@ $origAutoHide = ([IslandDock.Native]::GetAutoHide() -band 1) -eq 1
 $weChanged = $false
 $replace = $false          # barre Windows cachée, remplacée par le dock
 $peekUntil = [DateTime]::MinValue
+$peeking = $false          # panneau des icônes cachées en cours d'ouverture / ouvert
+$peekStart = [DateTime]::MinValue
 $sentIcons = @{}
+$appBar = 0                # fenêtre du dock déclarée comme barre (0 = aucune)
+function Remove-AppBar {
+  if ($script:appBar) { [IslandDock.Native]::AppBarRemove($script:appBar); $script:appBar = 0 }
+}
+function End-Peek {
+  if (-not $script:peeking) { return }
+  $script:peeking = $false
+  if ($script:replace) { [IslandDock.Native]::ShowTray($false) }
+  [IslandDock.Native]::TrayTransparent($false)
+}
 function Restore-Taskbar {
+  Remove-AppBar
+  if ($script:peeking) { $script:peeking = $false }
+  [IslandDock.Native]::TrayTransparent($false)
   $script:replace = $false
   [IslandDock.Native]::ShowTray($true)
   if ($script:weChanged) { [IslandDock.Native]::SetAutoHide($script:origAutoHide); $script:weChanged = $false }
@@ -231,8 +311,12 @@ try {
             } else { Restore-Taskbar }
           }
           'peek'     {
-            # Ouvre le panneau des icônes cachées : barre visible, Windows + B (zone de notification), Entrée
-            $peekUntil = (Get-Date).AddSeconds(12)
+            # Ouvre le panneau des icônes cachées : barre rendue invisible puis affichée,
+            # Windows + B (zone de notification), Entrée
+            $peeking = $true
+            $peekStart = Get-Date
+            $peekUntil = (Get-Date).AddSeconds(30)
+            [IslandDock.Native]::TrayTransparent($true)
             [IslandDock.Native]::ShowTray($true)
             Start-Sleep -Milliseconds 200
             [IslandDock.Native]::Keys([byte[]]@(0x5B, 0x42))
@@ -240,21 +324,42 @@ try {
             [IslandDock.Native]::Keys([byte[]]@(0x0D))
           }
           'icons'    {
-            foreach ($p in @($c.paths)) {
-              if (-not $p) { continue }
-              $png = [IslandDock.Native]::FileIconPng([string]$p)
-              Write-Json @{ type = 'fileicon'; path = [string]$p; png = $png }
+            # Pour chaque appli : on essaie les sources dans l'ordre (icône désignée, programme, raccourci)
+            foreach ($it in @($c.items)) {
+              $png = ''
+              foreach ($src in @($it.sources)) {
+                $f = [Environment]::ExpandEnvironmentVariables([string]$src.path)
+                if (-not $f -or -not (Test-Path -LiteralPath $f)) { continue }
+                if ($f -match '\.(exe|dll|ico|icl)$') { $png = [IslandDock.Native]::ResourceIconPng($f, [int]$src.index) }
+                if (-not $png) { $png = [IslandDock.Native]::FileIconPng($f) }
+                if ($png) { break }
+              }
+              Write-Json @{ type = 'fileicon'; path = [string]$it.key; png = $png }
             }
           }
           'keys'     { [IslandDock.Native]::Keys([byte[]]@($c.vks)) }
+          'appbar'   {
+            if ($c.on) {
+              if ($appBar -and $appBar -ne [long]$c.hwnd) { Remove-AppBar }
+              $appBar = [long]$c.hwnd
+              [IslandDock.Native]::AppBarSet($appBar, [int]$c.height)
+            } else { Remove-AppBar }
+          }
         }
         $lastSig = ''                                        # renvoyer la liste tout de suite
       } catch { Write-Json @{ type = 'error'; message = $_.Exception.Message } }
       $pending = $stdin.ReadLineAsync()
     }
 
+    # --- Panneau des icônes cachées : dès qu'il se ferme, la barre Windows repart ---
+    if ($peeking) {
+      $age = ((Get-Date) - $peekStart).TotalSeconds
+      $open = [IslandDock.Native]::OverflowOpen()
+      if ((-not $open -and $age -gt 1.5) -or $age -gt 30) { End-Peek; $peekUntil = [DateTime]::MinValue }
+    }
+
     # --- Barre Windows : on la garde cachée (Windows la réaffiche parfois tout seul) ---
-    if ($replace -and (Get-Date) -gt $peekUntil -and [IslandDock.Native]::TrayVisible()) {
+    if ($replace -and -not $peeking -and (Get-Date) -gt $peekUntil -and [IslandDock.Native]::TrayVisible()) {
       [IslandDock.Native]::ShowTray($false)
     }
 

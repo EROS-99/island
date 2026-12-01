@@ -32,7 +32,12 @@ const norm = (p) => (p || '').toLowerCase();
 
 // ---------- Applis épinglées ----------
 function loadPins() {
-  try { pins = JSON.parse(fs.readFileSync(pinsFile(), 'utf8')); return; } catch { }
+  try {
+    pins = JSON.parse(fs.readFileSync(pinsFile(), 'utf8'));
+    // Les raccourcis sont relus à chaque démarrage (cible et icône à jour)
+    pins = pins.map((p) => (/\.lnk$/i.test(p.path || '') ? { ...p, ...resolve(p.path) } : p));
+    return;
+  } catch { }
   pins = importWindowsPins();
   savePins();
 }
@@ -42,15 +47,15 @@ function resolve(p) {
   if (/\.lnk$/i.test(p) && process.platform === 'win32') {
     try {
       const l = shell.readShortcutLink(p);
-      return { exe: l.target || '', icon: l.icon || l.target || p };
+      return { exe: l.target || '', icon: l.icon || '', iconIndex: Number.isFinite(l.iconIndex) ? l.iconIndex : 0 };
     } catch { }
   }
-  return { exe: p, icon: p };
+  return { exe: p, icon: '', iconIndex: 0 };
 }
 
 function makePin(p) {
   const r = resolve(p);
-  return { id: Date.now() + Math.random(), name: path.basename(p).replace(/\.(lnk|exe)$/i, ''), path: p, exe: r.exe, icon: r.icon };
+  return { id: Date.now() + Math.random(), name: path.basename(p).replace(/\.(lnk|exe)$/i, ''), path: p, ...r };
 }
 
 function importWindowsPins() {
@@ -69,13 +74,20 @@ function importWindowsPins() {
 // Meilleure icône disponible :
 // 1. celle de la fenêtre ouverte  2. celle que Windows donne pour le raccourci
 // 3. celle du programme (.exe)    sinon : une lettre
-async function bestIcon(exe, shortcut) {
+async function bestIcon(exe, shortcut, pin) {
   const w = windowIcons.get(norm(exe));
   if (w) return w;
   if (shortcut) {
     const sh = shellIcons.get(shortcut);
     if (sh) return sh;
-    if (!shellIcons.has(shortcut)) askShellIcons([shortcut]);
+    if (!shellIcons.has(shortcut)) {
+      // Sans flèche de raccourci : d'abord l'icône désignée par le raccourci, puis le programme
+      const sources = [];
+      if (pin && pin.icon && !/\.lnk$/i.test(pin.icon)) sources.push({ path: pin.icon, index: pin.iconIndex || 0 });
+      if (exe) sources.push({ path: exe, index: 0 });
+      sources.push({ path: shortcut, index: 0 });
+      askShellIcons([{ key: shortcut, sources }]);
+    }
   }
   // Electron ne sait lire correctement que l'icône d'un .exe (pas celle d'un raccourci)
   if (exe && /\.exe$/i.test(exe)) return iconFor(exe);
@@ -84,11 +96,11 @@ async function bestIcon(exe, shortcut) {
 
 let iconQueue = [];
 let iconTimer = null;
-function askShellIcons(paths) {
-  for (const p of paths) { shellIcons.set(p, null); iconQueue.push(p); }
+function askShellIcons(items) {
+  for (const it of items) { shellIcons.set(it.key, null); iconQueue.push(it); }
   clearTimeout(iconTimer);
   iconTimer = setTimeout(() => {
-    if (iconQueue.length) send({ cmd: 'icons', paths: iconQueue });
+    if (iconQueue.length) send({ cmd: 'icons', items: iconQueue });
     iconQueue = [];
   }, 100);
 }
@@ -114,7 +126,7 @@ async function state() {
     wins.forEach((w) => used.add(w.hwnd));
     items.push({
       key: 'pin:' + p.id, pinId: p.id, name: p.name, pinned: true,
-      icon: await bestIcon(p.exe, p.path),
+      icon: await bestIcon(p.exe, p.path, p),
       windows: wins.map(slim), active: wins.some((w) => w.active)
     });
   }
@@ -212,6 +224,26 @@ function place(width) {
   if (key === lastBounds) return;
   lastBounds = key;
   win.setBounds(b);
+  lastDockHeight = h + margin;
+  reserveSpace(lastDockHeight);
+}
+let lastDockHeight = 0;
+
+// Réserve la hauteur du dock en bas de l'écran (mode « remplacer la barre Windows »)
+let reservedFor = '';
+function hwndOf(w) {
+  const buf = w.getNativeWindowHandle();
+  return buf.length >= 8 ? Number(buf.readBigUInt64LE(0)) : buf.readUInt32LE(0);
+}
+function reserveSpace(heightDip) {
+  if (!win || win.isDestroyed()) return;
+  const on = settings.get('dock.replace') && settings.get('dock.reserve');
+  const scale = screen.getPrimaryDisplay().scaleFactor || 1;
+  const height = Math.round((heightDip + 4) * scale);     // en pixels réels de l'écran
+  const key = on ? `${hwndOf(win)}:${height}` : 'off';
+  if (key === reservedFor) return;
+  reservedFor = key;
+  send(on ? { cmd: 'appbar', on: true, hwnd: hwndOf(win), height } : { cmd: 'appbar', on: false });
 }
 
 function createWindow() {
@@ -251,6 +283,8 @@ function startBridge() {
     if (ev.type === 'ready') {
       log('[dock] actif · barre Windows', ev.autohide ? 'déjà masquée automatiquement' : 'visible');
       if (settings.get('dock.replace')) send({ cmd: 'replace', on: true });
+      reservedFor = '';
+      if (lastDockHeight) setTimeout(() => reserveSpace(lastDockHeight), 500);
       shellIcons.clear();
       push();
     } else if (ev.type === 'windows') {
@@ -394,10 +428,18 @@ function init(s, logger) {
   settings.onChange((key, value) => {
     if (key === 'dock.enabled') value ? enable() : disable();
     if (!settings.get('dock.enabled')) return;
-    if (key === 'dock.style') { if (win) { win.destroy(); win = null; lastBounds = ''; } createWindow(); }
+    if (key === 'dock.style') {
+      send({ cmd: 'appbar', on: false });
+      reservedFor = '';
+      if (win) { win.destroy(); win = null; lastBounds = ''; }
+      createWindow();
+    }
     if (key === 'dock.size' || key === 'dock.margin' || key === 'dock.maxApps') { lastBounds = ''; push(); }
+    if (key === 'dock.reserve') { reservedFor = ''; reserveSpace(lastDockHeight); }
     if (key === 'dock.replace') {
       send({ cmd: 'replace', on: value });
+      reservedFor = '';
+      setTimeout(() => reserveSpace(lastDockHeight), 700);
       lastBounds = '';
       setTimeout(() => push(), 600);   // la zone de travail change : on replace le dock
     }

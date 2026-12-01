@@ -36,6 +36,7 @@ const DEFAULTS = {
   'dock.margin': 8,                  // écart avec le bas de l'écran (px)
   'dock.maxApps': 0,                 // applis visibles avant le bouton ⋯ (0 = automatique selon l'écran)
   'dock.replace': true,              // le dock remplace la barre Windows (cachée)
+  'dock.reserve': true,              // les fenêtres agrandies s'arrêtent au-dessus du dock
 
   // Textes copiés
   'clip.enabled': true,

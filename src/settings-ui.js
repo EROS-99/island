@@ -89,7 +89,9 @@ const SECTIONS = [
     ], when: (S) => S['dock.enabled'] },
     { title: 'Barre des tâches de Windows', rows: [
       { type: 'toggle', key: 'dock.replace', label: 'Remplacer la barre Windows',
-        desc: 'La barre Windows est cachée, le dock prend sa place. Le bouton ⌃ du dock la montre quelques secondes (icônes cachées). Elle est remise comme avant quand Island se ferme.' }
+        desc: 'La barre Windows est cachée, le dock prend sa place. Le bouton ⌃ du dock la montre quelques secondes (icônes cachées). Elle est remise comme avant quand Island se ferme.' },
+      { type: 'toggle', key: 'dock.reserve', label: 'Réserver la place du dock', when: (S) => S['dock.replace'],
+        desc: 'Les fenêtres agrandies s\'arrêtent au-dessus du dock, comme avec la barre Windows' }
     ], when: (S) => S['dock.enabled'] },
     { title: 'Applis', rows: [
       { type: 'action', label: 'Ajouter une appli', desc: 'Choisis un programme (.exe) ou un raccourci', text: 'Ajouter…', run: () => api.dockAddPin() },
