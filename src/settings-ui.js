@@ -85,7 +85,11 @@ const SECTIONS = [
       { type: 'segment', key: 'dock.size', label: 'Taille des icônes', options: [['small', 'Petite'], ['medium', 'Moyenne'], ['large', 'Grande']] },
       { type: 'segment', key: 'dock.maxApps', label: 'Applis visibles', desc: 'Au-delà, elles passent dans le bouton •••',
         options: [[0, 'Auto'], [6, '6'], [8, '8'], [10, '10'], [12, '12'], [16, '16']] },
-      { type: 'stepper', key: 'dock.margin', label: 'Écart avec le bas', min: 0, max: 40, step: 2, unit: 'px' }
+      { type: 'stepper', key: 'dock.margin', label: 'Écart avec le bas', min: 0, max: 40, step: 2, unit: 'px' },
+      { type: 'segment', key: 'dock.startButton', label: 'Bouton de gauche', desc: 'Le clic droit ouvre toujours l\'autre',
+        options: [['launcher', 'Lanceur Island'], ['windows', 'Menu Démarrer']] },
+      { type: 'toggle', key: 'dock.side', label: 'Îlot à côté du dock', desc: 'Musique en cours ou minuteur, à gauche du dock' },
+      { type: 'toggle', key: 'dock.controlCenter', label: 'Centre de contrôle', desc: 'Clic sur Wi-Fi / son. Clic droit : réglages rapides de Windows' }
     ], when: (S) => S['dock.enabled'] },
     { title: 'Barre des tâches de Windows', rows: [
       { type: 'toggle', key: 'dock.replace', label: 'Remplacer la barre Windows',

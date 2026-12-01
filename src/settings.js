@@ -37,6 +37,9 @@ const DEFAULTS = {
   'dock.maxApps': 0,                 // applis visibles avant le bouton ⋯ (0 = automatique selon l'écran)
   'dock.replace': true,              // le dock remplace la barre Windows (cachée)
   'dock.reserve': true,              // les fenêtres agrandies s'arrêtent au-dessus du dock
+  'dock.side': true,                 // îlot à gauche du dock (musique, minuteur)
+  'dock.controlCenter': true,        // clic sur Wi-Fi / son : centre de contrôle Island
+  'dock.startButton': 'launcher',    // launcher (lanceur Island) | windows (menu Démarrer)
 
   // Textes copiés
   'clip.enabled': true,
@@ -117,7 +120,8 @@ const ENUMS = {
   'appearance.style': ['black', 'glass'],
   'appearance.glass': ['light', 'medium', 'strong'],
   'dock.style': ['glass', 'acrylic'],
-  'dock.size': ['small', 'medium', 'large']
+  'dock.size': ['small', 'medium', 'large'],
+  'dock.startButton': ['launcher', 'windows']
 };
 
 // La valeur doit avoir le même type que la valeur par défaut

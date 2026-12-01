@@ -67,6 +67,40 @@ namespace IslandDock {
     public bool minimized; public bool active;
   }
 
+  // ---------- Icônes en bonne qualité (comme le menu Démarrer), y compris applis du Store ----------
+  [StructLayout(LayoutKind.Sequential)] public struct SIZE { public int cx, cy; }
+  [ComImport, Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IShellItemImageFactory { [PreserveSig] int GetImage(SIZE size, int flags, out IntPtr phbm); }
+
+  public static class ShellImage {
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
+    static extern void SHCreateItemFromParsingName(string path, IntPtr pbc, ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out IShellItemImageFactory ppv);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr h);
+
+    // parsingName : un fichier, ou "shell:AppsFolder\<AppID>" pour une appli du menu Démarrer
+    public static string Png(string parsingName, int size) {
+      IntPtr hbm = IntPtr.Zero;
+      try {
+        var iid = typeof(IShellItemImageFactory).GUID;
+        IShellItemImageFactory f;
+        SHCreateItemFromParsingName(parsingName, IntPtr.Zero, ref iid, out f);
+        var sz = new SIZE { cx = size, cy = size };
+        if (f.GetImage(sz, 0x1 | 0x4, out hbm) != 0 || hbm == IntPtr.Zero) return "";   // BIGGERSIZEOK | ICONONLY
+        using (var raw = Image.FromHbitmap(hbm)) {
+          // Garde la transparence : on relit les pixels en ARGB
+          var rect = new Rectangle(0, 0, raw.Width, raw.Height);
+          var data = raw.LockBits(rect, ImageLockMode.ReadOnly, raw.PixelFormat);
+          try {
+            using (var argb = new Bitmap(data.Width, data.Height, data.Stride, PixelFormat.Format32bppArgb, data.Scan0))
+            using (var copy = new Bitmap(argb))
+            using (var ms = new MemoryStream()) { copy.Save(ms, ImageFormat.Png); return Convert.ToBase64String(ms.ToArray()); }
+          } finally { raw.UnlockBits(data); }
+        }
+      } catch { return ""; }
+      finally { if (hbm != IntPtr.Zero) DeleteObject(hbm); }
+    }
+  }
+
   public static class Native {
     delegate bool EnumProc(IntPtr h, IntPtr l);
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
@@ -189,6 +223,9 @@ namespace IslandDock {
     public static bool TrayVisible() { foreach (var t in Trays()) if (IsWindowVisible(t)) return true; return false; }
     public static void ShowTray(bool show) { foreach (var t in Trays()) ShowWindow(t, show ? 5 : 0); }
 
+    [DllImport("powrprof.dll")] static extern bool SetSuspendState(bool hibernate, bool force, bool wakeupEventsDisabled);
+    public static void Sleep() { SetSuspendState(false, false, false); }
+
     // Raccourci clavier (ex. Windows + A)
     public static void Keys(byte[] vks) {
       foreach (var k in vks) keybd_event(k, 0, 0, UIntPtr.Zero);
@@ -292,6 +329,47 @@ namespace IslandDock {
 }
 '@
 
+# ---------- Centre de contrôle : luminosité et Bluetooth ----------
+function Get-Brightness {
+  try { return [int](Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness -ErrorAction Stop | Select-Object -First 1).CurrentBrightness }
+  catch { return -1 }   # écran externe / PC fixe : pas de réglage possible
+}
+function Set-Brightness([int]$level) {
+  try {
+    $m = Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods -ErrorAction Stop | Select-Object -First 1
+    Invoke-CimMethod -InputObject $m -MethodName WmiSetBrightness -Arguments @{ Timeout = 1; Brightness = [byte][Math]::Max(0, [Math]::Min(100, $level)) } | Out-Null
+  } catch { }
+}
+
+# Bluetooth : API "Radios" de Windows (même méthode que les réglages rapides)
+$script:btRadio = $null
+try {
+  Add-Type -AssemblyName System.Runtime.WindowsRuntime
+  $asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+    $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
+  } | Select-Object -First 1
+  function Await($op, [Type]$type) {
+    $t = $asTask.MakeGenericMethod($type).Invoke($null, @($op))
+    if (-not $t.Wait(5000)) { return $null }
+    return $t.Result
+  }
+  $RadioType = [Windows.Devices.Radios.Radio,Windows.System.Devices,ContentType=WindowsRuntime]
+  $null = [Windows.Devices.Radios.RadioState,Windows.System.Devices,ContentType=WindowsRuntime]
+  $null = Await ($RadioType::RequestAccessAsync()) ([Windows.Devices.Radios.RadioAccessStatus])
+  $radios = Await ($RadioType::GetRadiosAsync()) ([System.Collections.Generic.IReadOnlyList[Windows.Devices.Radios.Radio]])
+  $script:btRadio = $radios | Where-Object { "$($_.Kind)" -eq 'Bluetooth' } | Select-Object -First 1
+} catch { $script:btRadio = $null }
+
+function Get-Bluetooth {
+  if (-not $script:btRadio) { return 'none' }
+  if ("$($script:btRadio.State)" -eq 'On') { return 'on' } else { return 'off' }
+}
+function Set-Bluetooth([bool]$on) {
+  if (-not $script:btRadio) { return }
+  $state = if ($on) { [Windows.Devices.Radios.RadioState]::On } else { [Windows.Devices.Radios.RadioState]::Off }
+  try { $null = Await ($script:btRadio.SetStateAsync($state)) ([Windows.Devices.Radios.RadioAccessStatus]) } catch { }
+}
+
 function Write-Json($obj) {
   [Console]::Out.WriteLine(($obj | ConvertTo-Json -Compress -Depth 4))
   [Console]::Out.Flush()
@@ -332,6 +410,7 @@ try { $hasBattery = @(Get-CimInstance -ClassName Win32_Battery -ErrorAction Stop
 Write-Json @{ type = 'ready'; autohide = $origAutoHide; battery = $hasBattery }
 $lastVol = ''
 $volTick = 0
+$iconQueue = New-Object System.Collections.Queue   # icônes d'applis à préparer, petit à petit
 
 $lastSig = ''
 $tick = 0
@@ -388,9 +467,32 @@ try {
             }
           }
           'keys'     { [IslandDock.Native]::Keys([byte[]]@($c.vks)) }
+          'apps'     {
+            # Toutes les applis du menu Démarrer (bureau + Microsoft Store)
+            $skip = 'désinstall|uninstall|readme|lisez-moi|aide |help|documentation|website|site web|release notes|license|licence'
+            $list = @()
+            try {
+              $list = @(Get-StartApps | Where-Object { $_.Name -and $_.AppID -and $_.Name -notmatch $skip -and $_.AppID -notmatch '^https?:' } |
+                Sort-Object Name -Unique | ForEach-Object { @{ name = $_.Name; id = $_.AppID } })
+            } catch { Write-Json @{ type = 'error'; message = "applis : $($_.Exception.Message)" } }
+            Write-Json @{ type = 'apps'; list = $list }
+          }
+          'appicons' { foreach ($id in @($c.ids)) { if ($id) { $iconQueue.Enqueue([string]$id) } } }
           'volume'   {
             if ($c.mute) { [IslandDock.Audio]::ToggleMute() }
+            elseif ($null -ne $c.level) { [IslandDock.Audio]::SetLevel([int]$c.level) }
             else { [IslandDock.Audio]::SetLevel([IslandDock.Audio]::Level() + [int]$c.delta) }
+          }
+          'ccinfo'   { Write-Json @{ type = 'cc'; brightness = (Get-Brightness); bt = (Get-Bluetooth) } }
+          'brightness' { Set-Brightness ([int]$c.level) }
+          'bluetooth'  { Set-Bluetooth ([bool]$c.on); Write-Json @{ type = 'cc'; brightness = (Get-Brightness); bt = (Get-Bluetooth) } }
+          'power'    {
+            switch ($c.action) {
+              'lock'     { Start-Process rundll32.exe -ArgumentList 'user32.dll,LockWorkStation' }
+              'sleep'    { [IslandDock.Native]::Sleep() }
+              'restart'  { Start-Process shutdown.exe -ArgumentList '/r', '/t', '0' }
+              'shutdown' { Start-Process shutdown.exe -ArgumentList '/s', '/t', '0' }
+            }
           }
           'appbar'   {
             if ($c.on) {
@@ -403,6 +505,14 @@ try {
         $lastSig = ''                                        # renvoyer la liste tout de suite
       } catch { Write-Json @{ type = 'error'; message = $_.Exception.Message } }
       $pending = $stdin.ReadLineAsync()
+    }
+
+    # --- Icônes d'applis : une douzaine par tour, pour ne pas bloquer le reste ---
+    $n = 0
+    while ($iconQueue.Count -gt 0 -and $n -lt 12) {
+      $id = $iconQueue.Dequeue(); $n++
+      $png = [IslandDock.ShellImage]::Png("shell:AppsFolder\$id", 64)
+      Write-Json @{ type = 'appicon'; id = $id; png = $png }
     }
 
     # --- Volume : envoyé seulement s'il change (sortie audio relue toutes les ~5 s) ---

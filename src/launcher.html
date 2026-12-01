@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+  <link rel="stylesheet" href="launcher.css">
+  <title>Lanceur Island</title>
+</head>
+<body>
+  <div class="launcher">
+    <label class="search">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="q" placeholder="Rechercher une appli" autocomplete="off" spellcheck="false">
+    </label>
+    <div id="grid" class="grid"></div>
+    <p id="empty" class="empty" hidden></p>
+    <div class="foot">Entrée : ouvrir · ↑↓←→ : choisir · 📌 : épingler au dock · Échap : fermer</div>
+  </div>
+  <script src="launcher.js"></script>
+</body>
+</html>

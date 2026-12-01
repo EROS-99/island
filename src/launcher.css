@@ -1,0 +1,40 @@
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100%; height: 100%; background: transparent; overflow: hidden; user-select: none;
+  font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; color: #fff; }
+
+.launcher {
+  position: absolute; inset: 0; display: flex; flex-direction: column; gap: 12px; padding: 16px;
+  border-radius: 20px;
+  background: linear-gradient(135deg, rgba(255,255,255,.14), rgba(255,255,255,.02) 50%, rgba(255,255,255,.07)), rgba(18,18,26,.86);
+  border: 1px solid rgba(255,255,255,.18); box-shadow: inset 0 1px 0 rgba(255,255,255,.22);
+  animation: pop .18s cubic-bezier(.3, 1.4, .5, 1);
+}
+@keyframes pop { from { transform: translateY(12px) scale(.97); opacity: 0; } }
+
+.search { display: flex; align-items: center; gap: 10px; padding: 0 12px; height: 40px; border-radius: 12px;
+  background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.1); }
+.search:focus-within { border-color: rgba(100,210,255,.6); }
+.search svg { width: 17px; height: 17px; fill: none; stroke: #aeaeb2; stroke-width: 2; stroke-linecap: round; flex: none; }
+.search input { flex: 1; background: none; border: none; outline: none; color: #fff; font: inherit; font-size: 14px; user-select: text; }
+.search input::placeholder { color: #8e8e93; }
+
+.grid { flex: 1; overflow-y: auto; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; align-content: start; padding-right: 4px; }
+.grid::-webkit-scrollbar { width: 6px; }
+.grid::-webkit-scrollbar-thumb { background: rgba(255,255,255,.18); border-radius: 3px; }
+
+.app { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 4px 8px;
+  border: none; border-radius: 12px; background: transparent; color: #fff; cursor: pointer; font: inherit; }
+.app:hover { background: rgba(255,255,255,.09); }
+.app.sel { background: rgba(100,210,255,.18); }
+.app img, .app .letter { width: 40px; height: 40px; flex: none; }
+.app .letter { border-radius: 10px; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 17px; background: #5e5ce6; }
+.app span { font-size: 11px; width: 100%; text-align: center; line-height: 1.25; color: #e5e5ea;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
+.app .pin { position: absolute; top: 3px; right: 3px; width: 22px; height: 22px; border-radius: 50%; border: none; cursor: pointer;
+  background: rgba(0,0,0,.45); font-size: 11px; display: none; align-items: center; justify-content: center; }
+.app:hover .pin, .app.pinned .pin { display: flex; }
+.app.pinned .pin { background: rgba(100,210,255,.35); }
+
+.empty { color: #8e8e93; font-size: 13px; text-align: center; padding: 30px 0; }
+.empty[hidden] { display: none; }
+.foot { font-size: 10.5px; color: #8e8e93; text-align: center; }

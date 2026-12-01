@@ -116,3 +116,7 @@ body.overflow { padding: 0; }
 .bat.full #bat-fill { fill: #30d158; }
 /* Réseau sans Internet : petit point orange */
 #net-icon .warn { fill: #ffb340; stroke: none; }
+
+/* Bouton grille (lanceur) */
+#ico-grid { fill: #f2f2f7; }
+.start svg[hidden] { display: none; }

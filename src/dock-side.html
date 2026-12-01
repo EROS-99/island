@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+  <link rel="stylesheet" href="dock.css">
+  <link rel="stylesheet" href="dock-side.css">
+  <title>Îlot du dock</title>
+</head>
+<body>
+  <div id="side" class="side">
+    <!-- Musique -->
+    <div class="s-music">
+      <span class="s-art"><img id="s-art" alt=""><i>♪</i></span>
+      <span class="s-txt"><b id="s-title"></b><small id="s-artist"></small></span>
+      <span class="s-eq"><i></i><i></i><i></i><i></i></span>
+    </div>
+    <!-- Minuteur -->
+    <div class="s-timer">
+      <svg class="s-ring" viewBox="0 0 40 40"><circle class="tr" cx="20" cy="20" r="16"/><circle id="s-prog" class="pr" cx="20" cy="20" r="16"/><path d="M20 13v7l4 3" class="hand"/></svg>
+      <span class="s-txt"><b id="s-time">0:00</b><small id="s-phase">Minuteur</small></span>
+      <button id="s-btn" class="s-btn" title="Pause / reprendre"></button>
+    </div>
+  </div>
+  <script src="dock-side.js"></script>
+</body>
+</html>

@@ -10,6 +10,10 @@ function render(st) {
   document.body.classList.toggle('acrylic', st.style === 'acrylic');
   document.body.classList.toggle('replace', !!st.replace);
   if (st.sys) renderSys(st.sys);
+  const launcher = st.startButton !== 'windows';
+  $('ico-grid').hidden = !launcher;
+  $('ico-win').hidden = launcher;
+  $('start').title = launcher ? 'Applis (clic droit : menu Démarrer de Windows)' : 'Démarrer (clic droit : applis Island)';
 
   // Comme Windows : un nombre de places, le reste derrière le bouton ⋯
   let visible = st.items;
@@ -53,7 +57,8 @@ new ResizeObserver(reportWidth).observe($('dock'));
 setInterval(reportWidth, 1000);
 
 api.onDock(render);
-$('start').addEventListener('click', () => api.dockStart());
+$('start').addEventListener('click', () => api.dockStart(false));
+$('start').addEventListener('contextmenu', (e) => { e.preventDefault(); api.dockStart(true); });
 $('add').addEventListener('click', () => api.dockAddPin());
 $('more').addEventListener('click', () => {
   const r = $('more').getBoundingClientRect();
@@ -83,6 +88,7 @@ dock.addEventListener('drop', (e) => {
 // ================= Zone système =================
 $('peek').addEventListener('click', () => api.dockSys('peek'));
 $('quick').addEventListener('click', () => api.dockSys('quick'));
+$('quick').addEventListener('contextmenu', (e) => { e.preventDefault(); api.dockSys('quickWindows'); });
 $('bat').addEventListener('click', () => api.dockSys('quick'));
 $('clock').addEventListener('click', () => api.dockSys('notif'));
 $('desk').addEventListener('click', () => api.dockSys('desktop'));
@@ -128,7 +134,7 @@ function renderSys(st) {
     volTitle = s.mute ? 'Son coupé' : `Volume ${s.volume} %`;
   }
   $('vol-icon').innerHTML = VOL_ICONS[volKey];
-  $('quick').title = `${netTitle}\n${volTitle}\nClic : réglages rapides · molette : volume · clic du milieu : couper le son`;
+  $('quick').title = `${netTitle}\n${volTitle}\nClic : centre de contrôle · clic droit : réglages Windows · molette : volume · clic du milieu : muet`;
   renderBattery();
 }
 api.onDockSys(renderSys);

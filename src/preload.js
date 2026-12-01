@@ -50,11 +50,30 @@ contextBridge.exposeInMainWorld('islandApi', {
   idleTest: () => ipcRenderer.send('idle:test'),
   onIdleTest: (cb) => ipcRenderer.on('idle:test', () => cb()),
 
+  // Minuteur partagé avec l'îlot du dock
+  timerState: (st) => ipcRenderer.send('timer:state', st),
+  onTimerCmd: (cb) => ipcRenderer.on('timer:cmd', (_e, c) => cb(c)),
+
+  // Îlot à côté du dock
+  onSide: (cb) => ipcRenderer.on('side:state', (_e, st) => cb(st)),
+  sideCmd: (c) => ipcRenderer.send('side:cmd', c),
+  sideWidth: (w) => ipcRenderer.send('side:width', w),
+
   // Dock (barre des tâches)
   onDock: (cb) => ipcRenderer.on('dock:state', (_e, st) => cb(st)),
   dockClick: (key) => ipcRenderer.send('dock:click', key),
   dockMenu: (key) => ipcRenderer.send('dock:menu', key),
-  dockStart: () => ipcRenderer.send('dock:start'),
+  dockStart: (alt) => ipcRenderer.send('dock:start', !!alt),
+
+  // Centre de contrôle
+  onCC: (cb) => ipcRenderer.on('cc:data', (_e, d) => cb(d)),
+  ccAction: (a) => ipcRenderer.send('cc:action', a),
+
+  // Lanceur d'applis
+  onLauncher: (cb) => ipcRenderer.on('launcher:data', (_e, d) => cb(d)),
+  launcherOpen: (id) => ipcRenderer.send('launcher:open', id),
+  launcherPin: (id) => ipcRenderer.send('launcher:pin', id),
+  launcherClose: () => ipcRenderer.send('launcher:close'),
   dockSys: (what) => ipcRenderer.send('dock:sys', what),
   dockVolume: (v) => ipcRenderer.send('dock:volume', v),
   onDockSys: (cb) => ipcRenderer.on('dock:sysState', (_e, st) => cb(st)),

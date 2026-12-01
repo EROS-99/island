@@ -17,6 +17,13 @@ let settings = null;
 let log = console.log;
 let win = null;
 let overflowWin = null;     // panneau des applis en trop (bouton ⋯)
+let sideWin = null;         // îlot à gauche du dock (musique, minuteur)
+let launcherWin = null;     // lanceur d'applis (bouton grille)
+let ccWin = null;           // centre de contrôle (Wi-Fi / son)
+const cc = { brightness: -1, bt: 'none' };
+let apps = null;            // [{ name, id }] applis du menu Démarrer
+const appIcons = new Map(); // id -> icône (data URL), gardées sur le disque
+const side = { media: null, thumb: null, thumbKey: '', timer: null, width: 220 };
 let proc = null;
 let stopping = false;
 let windows = [];       // fenêtres ouvertes
@@ -128,7 +135,7 @@ async function state() {
     wins.forEach((w) => used.add(w.hwnd));
     items.push({
       key: 'pin:' + p.id, pinId: p.id, name: p.name, pinned: true,
-      icon: await bestIcon(p.exe, p.path, p),
+      icon: (p.appId && appIcons.get(p.appId)) || await bestIcon(p.exe, p.appId ? null : p.path, p),
       windows: wins.map(slim), active: wins.some((w) => w.active)
     });
   }
@@ -149,7 +156,7 @@ async function state() {
   }
   return {
     items, size: settings.get('dock.size'), style: settings.get('dock.style'),
-    replace: settings.get('dock.replace'), maxSlots: maxSlots(), sys
+    replace: settings.get('dock.replace'), maxSlots: maxSlots(), sys, startButton: settings.get('dock.startButton')
   };
 }
 const slim = (w) => ({ hwnd: w.hwnd, title: w.title, minimized: w.minimized, active: w.active });
@@ -226,6 +233,7 @@ function place(width) {
   if (key === lastBounds) return;
   lastBounds = key;
   win.setBounds(b);
+  placeSide();
   lastDockHeight = h + margin;
   reserveSpace(lastDockHeight);
 }
@@ -293,10 +301,32 @@ function startBridge() {
     } else if (ev.type === 'windows') {
       windows = (ev.list || []).filter((w) => w && w.hwnd);
       push();
+    } else if (ev.type === 'apps') {
+      apps = (ev.list || []).filter((a) => a && a.id && a.name);
+      try { fs.writeFileSync(appsFile(), JSON.stringify(apps)); } catch { }
+      const missing = apps.filter((a) => !appIcons.has(a.id)).map((a) => a.id);
+      for (const id of missing) appIcons.set(id, null);
+      // les épingles du lanceur d'abord, puis le reste
+      const pinned = pins.filter((p) => p.appId).map((p) => p.appId);
+      missing.sort((a, b) => pinned.includes(b) - pinned.includes(a));
+      if (missing.length) send({ cmd: 'appicons', ids: missing });
+      sendLauncher();
+    } else if (ev.type === 'appicon') {
+      if (ev.png) {
+        appIcons.set(ev.id, 'data:image/png;base64,' + ev.png);
+        saveAppIcons();
+        sendLauncherSoon();
+        if (pins.some((p) => p.appId === ev.id)) push();
+      }
+    } else if (ev.type === 'cc') {
+      cc.brightness = ev.brightness;
+      cc.bt = ev.bt;
+      sendCC();
     } else if (ev.type === 'volume') {
       sys.volume = ev.level;
       sys.mute = !!ev.mute;
       if (win && !win.isDestroyed()) win.webContents.send('dock:sysState', sys);
+      sendCC();
     } else if (ev.type === 'fileicon') {
       shellIcons.set(ev.path, ev.png ? 'data:image/png;base64,' + ev.png : null);
       if (ev.png) push();
@@ -326,8 +356,167 @@ function stopBridge() {
 function launch(pin) {
   const target = pin.path || pin.exe;
   log('[dock] lancement :', pin.name);
+  if (/^shell:/i.test(target)) { launchShell(target); return; }
   shell.openPath(target).then((err) => { if (err) log('[dock] impossible de lancer', target, ':', err); });
 }
+function launchShell(target) {
+  try { spawn('explorer.exe', [target], { detached: true, stdio: 'ignore' }).unref(); }
+  catch (e) { log('[dock] impossible de lancer', target, ':', e.message); }
+}
+
+// ---------- Lanceur d'applis ----------
+const appsFile = () => path.join(app.getPath('userData'), 'apps.json');
+const appIconsFile = () => path.join(app.getPath('userData'), 'app-icons.json');
+let iconSaveTimer = null;
+
+function loadAppCache() {
+  try { apps = JSON.parse(fs.readFileSync(appsFile(), 'utf8')); } catch { apps = null; }
+  try { for (const [k, v] of Object.entries(JSON.parse(fs.readFileSync(appIconsFile(), 'utf8')))) appIcons.set(k, v); } catch { }
+}
+function saveAppIcons() {
+  clearTimeout(iconSaveTimer);
+  iconSaveTimer = setTimeout(() => {
+    try { fs.writeFileSync(appIconsFile(), JSON.stringify(Object.fromEntries([...appIcons].filter(([, v]) => v)))); } catch { }
+  }, 2000);
+}
+
+// Programme derrière une appli du menu Démarrer (pour reconnaître ses fenêtres ouvertes)
+const KNOWN = {
+  '{6D809377-6AF0-444B-8957-A3773F02200E}': process.env.ProgramW6432 || 'C:\\Program Files',
+  '{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}': process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)',
+  '{F38BF404-1D43-42F2-9305-67DE0B28FC23}': process.env.WINDIR || 'C:\\Windows',
+  '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}': path.join(process.env.WINDIR || 'C:\\Windows', 'System32')
+};
+function exeOfApp(id) {
+  if (!/\.exe$/i.test(id)) return '';
+  const m = id.match(/^(\{[0-9A-F-]+\})\\(.*)$/i);
+  if (m && KNOWN[m[1].toUpperCase()]) return path.join(KNOWN[m[1].toUpperCase()], m[2]);
+  return /^[a-z]:\\/i.test(id) ? id : '';
+}
+
+function launcherData() {
+  return {
+    apps: (apps || []).map((a) => ({ ...a, icon: appIcons.get(a.id) || null, pinned: pins.some((p) => p.appId === a.id) })),
+    loading: !apps,
+    size: settings.get('dock.size')
+  };
+}
+function sendLauncher() {
+  if (launcherWin && !launcherWin.isDestroyed()) launcherWin.webContents.send('launcher:data', launcherData());
+}
+
+function openLauncher() {
+  if (launcherWin) { closeLauncher(); return; }
+  if (!win) return;
+  closeOverflow();
+  const W = 540, H = 520;
+  const db = win.getBounds();
+  const wa = screen.getPrimaryDisplay().bounds;
+  const x = Math.round(Math.min(Math.max(db.x, wa.x + 8), wa.x + wa.width - W - 8));
+  launcherWin = new BrowserWindow({
+    x, y: db.y - H - 10, width: W, height: H,
+    frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false,
+    skipTaskbar: true, alwaysOnTop: true, show: false, hasShadow: false,
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false }
+  });
+  launcherWin.setAlwaysOnTop(true, 'pop-up-menu');
+  launcherWin.loadFile(path.join(__dirname, 'launcher.html'));
+  launcherWin.once('ready-to-show', () => {
+    if (!launcherWin) return;
+    sendLauncher();
+    launcherWin.show();
+    launcherWin.focus();
+  });
+  launcherWin.on('blur', closeLauncher);
+  launcherWin.on('closed', () => { launcherWin = null; });
+  // Liste rafraîchie à chaque ouverture (nouvelles applis installées)
+  send({ cmd: 'apps' });
+}
+function closeLauncher() {
+  if (launcherWin && !launcherWin.isDestroyed()) launcherWin.close();
+  launcherWin = null;
+}
+
+ipcMain.on('launcher:open', (e, id) => {
+  const a = (apps || []).find((x) => x.id === id);
+  if (!a) return;
+  log('[dock] lancement :', a.name);
+  launchShell('shell:AppsFolder\\' + a.id);
+  closeLauncher();
+});
+ipcMain.on('launcher:pin', (_e, id) => {
+  const a = (apps || []).find((x) => x.id === id);
+  if (!a) return;
+  if (pins.some((p) => p.appId === a.id)) pins = pins.filter((p) => p.appId !== a.id);
+  else pins.push({ id: Date.now() + Math.random(), name: a.name, appId: a.id, path: 'shell:AppsFolder\\' + a.id, exe: exeOfApp(a.id), icon: '' });
+  savePins();
+  push();
+  sendLauncher();
+});
+ipcMain.on('launcher:close', closeLauncher);
+
+// ---------- Centre de contrôle ----------
+function ccData() {
+  const m = side.media;
+  const music = m && m.active && (m.title || m.artist)
+    ? { title: m.title, artist: (m.artist || '').replace(/\s*-\s*Topic$/i, ''), playing: m.status === 'Playing', thumb: side.thumb }
+    : null;
+  return { sys, cc, music, timer: side.timer && side.timer.visible ? side.timer : null };
+}
+function sendCC() { if (ccWin && !ccWin.isDestroyed()) ccWin.webContents.send('cc:data', ccData()); }
+
+function openCC() {
+  if (ccWin) { closeCC(); return; }
+  if (!win) return;
+  closeOverflow();
+  closeLauncher();
+  const W = 340, H = 452;
+  const db = win.getBounds();
+  const wa = screen.getPrimaryDisplay().bounds;
+  const x = Math.round(Math.min(db.x + db.width - W, wa.x + wa.width - W - 8));
+  ccWin = new BrowserWindow({
+    x, y: db.y - H - 10, width: W, height: H,
+    frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false,
+    skipTaskbar: true, alwaysOnTop: true, show: false, hasShadow: false,
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false }
+  });
+  ccWin.setAlwaysOnTop(true, 'pop-up-menu');
+  ccWin.loadFile(path.join(__dirname, 'control.html'));
+  ccWin.once('ready-to-show', () => { if (!ccWin) return; sendCC(); ccWin.show(); ccWin.focus(); });
+  ccWin.on('blur', closeCC);
+  ccWin.on('closed', () => { ccWin = null; });
+  send({ cmd: 'ccinfo' });
+}
+function closeCC() {
+  if (ccWin && !ccWin.isDestroyed()) ccWin.close();
+  ccWin = null;
+}
+
+const SETTINGS_URI = { wifi: 'ms-availablenetworks:', settings: 'ms-settings:', bluetooth: 'ms-settings:bluetooth', sound: 'ms-settings:sound' };
+ipcMain.on('cc:action', (_e, a) => {
+  if (!a) return;
+  switch (a.type) {
+    case 'open': if (SETTINGS_URI[a.what]) shell.openExternal(SETTINGS_URI[a.what]); closeCC(); break;
+    case 'volume': send({ cmd: 'volume', level: Math.round(a.level) }); break;
+    case 'mute': send({ cmd: 'volume', mute: true }); break;
+    case 'brightness': send({ cmd: 'brightness', level: Math.round(a.level) }); cc.brightness = Math.round(a.level); break;
+    case 'bluetooth': send({ cmd: 'bluetooth', on: cc.bt !== 'on' }); break;
+    case 'capture': closeCC(); setTimeout(() => send({ cmd: 'keys', vks: [0x5B, 0x10, 0x53] }), 250); break;   // Windows + Maj + S
+    case 'media': if (onMediaCmd) onMediaCmd(a.cmd); break;
+    case 'timer': if (onTimerCmd) onTimerCmd(a.cmd); break;
+    case 'power':
+      if (['lock', 'sleep', 'restart', 'shutdown'].includes(a.action)) {
+        log('[dock] action :', a.action);
+        closeCC();
+        setTimeout(() => send({ cmd: 'power', action: a.action }), 300);
+      }
+      break;
+    case 'close': closeCC(); break;
+  }
+});
+let onMediaCmd = null;
+let onTimerCmd = null;
+function setCommands(media, timer) { onMediaCmd = media; onTimerCmd = timer; }
 
 function clickItem(key) {
   const st = lastItems.find((i) => i.key === key);
@@ -388,7 +577,13 @@ async function addPinDialog(parent) {
 ipcMain.on('dock:click', (e, key) => { clickItem(key); if (overflowWin && e.sender === overflowWin.webContents) closeOverflow(); });
 ipcMain.on('dock:menu', (_e, key) => contextMenu(key));
 ipcMain.on('dock:overflow', (_e, keys, anchor) => (overflowWin ? closeOverflow() : openOverflow(keys, anchor)));
-ipcMain.on('dock:start', () => send({ cmd: 'start' }));
+// Bouton grille : lanceur Island (ou menu Démarrer de Windows, au choix) ; clic droit : l'autre
+ipcMain.on('dock:start', (_e, alt) => {
+  const useLauncher = settings.get('dock.startButton') === 'launcher';
+  if (useLauncher !== !!alt) openLauncher(); else send({ cmd: 'start' });
+});
+let launcherSoon = null;
+function sendLauncherSoon() { clearTimeout(launcherSoon); launcherSoon = setTimeout(sendLauncher, 250); }
 // Zone système du dock : raccourcis de Windows
 const SYS_KEYS = {
   quick: [0x5B, 0x41],     // Windows + A : réglages rapides (Wi-Fi, son, Bluetooth…)
@@ -397,6 +592,8 @@ const SYS_KEYS = {
 };
 ipcMain.on('dock:volume', (_e, v) => send({ cmd: 'volume', delta: Number(v && v.delta) || 0, mute: !!(v && v.mute) }));
 ipcMain.on('dock:sys', (_e, what) => {
+  if (what === 'quick' && settings.get('dock.controlCenter')) { openCC(); return; }
+  if (what === 'quickWindows') { send({ cmd: 'keys', vks: SYS_KEYS.quick }); return; }
   if (what === 'peek') send({ cmd: 'peek' });
   else if (SYS_KEYS[what]) send({ cmd: 'keys', vks: SYS_KEYS[what] });
 });
@@ -421,6 +618,10 @@ function enable() {
 }
 function disable() {
   closeOverflow();
+  closeLauncher();
+  closeCC();
+  if (sideWin && !sideWin.isDestroyed()) sideWin.close();
+  sideWin = null;
   stopBridge();
   if (win && !win.isDestroyed()) win.close();
   win = null;
@@ -431,6 +632,7 @@ function init(s, logger) {
   settings = s;
   log = logger;
   loadPins();
+  loadAppCache();
   if (settings.get('dock.enabled')) enable();
 
   settings.onChange((key, value) => {
@@ -443,6 +645,8 @@ function init(s, logger) {
       createWindow();
     }
     if (key === 'dock.size' || key === 'dock.margin' || key === 'dock.maxApps') { lastBounds = ''; push(); }
+    if (key === 'dock.side') updateSide();
+    if (key === 'dock.startButton') push();
     if (key === 'dock.reserve') { reservedFor = ''; reserveSpace(lastDockHeight); }
     if (key === 'dock.replace') {
       send({ cmd: 'replace', on: value });
@@ -459,8 +663,66 @@ function init(s, logger) {
 function setFullscreen(hidden) {
   hiddenForFullscreen = hidden;
   if (!win || win.isDestroyed()) return;
-  if (hidden) win.hide(); else win.showInactive();
+  if (hidden) { win.hide(); if (sideWin && !sideWin.isDestroyed()) sideWin.hide(); }
+  else { win.showInactive(); updateSide(); }
 }
+
+// ---------- Îlot à gauche du dock ----------
+// Affiché seulement quand il y a quelque chose : minuteur en cours, ou musique
+function sideContent() {
+  const t = side.timer;
+  if (t && t.visible) return { kind: 'timer', ...t };
+  const m = side.media;
+  if (m && m.active && (m.status === 'Playing' || m.status === 'Paused') && (m.title || m.artist)) {
+    return { kind: 'music', title: m.title, artist: (m.artist || '').replace(/\s*-\s*Topic$/i, ''),
+      playing: m.status === 'Playing', thumb: side.thumb };
+  }
+  return null;
+}
+
+function placeSide() {
+  if (!sideWin || sideWin.isDestroyed() || !win || win.isDestroyed()) return;
+  const d = win.getBounds();
+  const w = Math.round(side.width);
+  sideWin.setBounds({ x: d.x - w - 10, y: d.y, width: w, height: d.height });
+}
+
+function updateSide() {
+  const content = settings.get('dock.side') ? sideContent() : null;
+  if (!content) {
+    if (sideWin && !sideWin.isDestroyed()) sideWin.hide();
+    return;
+  }
+  if (!sideWin || sideWin.isDestroyed()) {
+    sideWin = new BrowserWindow({
+      width: side.width, height: 68, frame: false, transparent: true, resizable: false, movable: false,
+      minimizable: false, maximizable: false, skipTaskbar: true, alwaysOnTop: true, show: false, hasShadow: false,
+      focusable: false,
+      webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false }
+    });
+    sideWin.setAlwaysOnTop(true, 'pop-up-menu');
+    sideWin.loadFile(path.join(__dirname, 'dock-side.html'));
+    sideWin.webContents.once('did-finish-load', () => updateSide());
+    sideWin.on('closed', () => { sideWin = null; });
+    return;
+  }
+  sideWin.webContents.send('side:state', { ...content, size: settings.get('dock.size') });
+  placeSide();
+  if (!sideWin.isVisible() && !hiddenForFullscreen && win && win.isVisible()) sideWin.showInactive();
+}
+
+function setMedia(st) {
+  if (st && st.key !== side.media?.key) { side.thumb = null; }
+  if (st && st.thumb) side.thumb = st.thumb;
+  const changed = JSON.stringify([st?.key, st?.status, !!side.thumb]) !== side.ccSig;
+  side.ccSig = JSON.stringify([st?.key, st?.status, !!side.thumb]);
+  side.media = st;
+  updateSide();
+  if (changed) sendCC();
+}
+function setTimer(st) { side.timer = st; updateSide(); sendCC(); }
+
+ipcMain.on('side:width', (_e, w) => { if (Number.isFinite(w) && Math.abs(w - side.width) > 1) { side.width = Math.min(Math.max(w, 120), 340); placeSide(); } });
 
 // État du réseau : le plus « utile » d'abord (avec Internet, puis Wi-Fi)
 function setNet(list) {
@@ -469,9 +731,10 @@ function setNet(list) {
     || nets.find((n) => n.type === 'wifi') || nets[0] || null;
   sys.net = best ? { type: best.type, name: best.name, internet: !!best.internet } : { type: 'none' };
   if (win && !win.isDestroyed()) win.webContents.send('dock:sysState', sys);
+  sendCC();
 }
 
 // Pour l'aperçu / les tests : remplace la liste des fenêtres
 function _testWindows(list) { windows = list; push(); }
 
-module.exports = { init, stop: disable, setFullscreen, setNet, _testWindows, _testSys: (v) => { Object.assign(sys, v); push(); }, isOpen: () => !!win };
+module.exports = { init, stop: disable, setFullscreen, setNet, setMedia, setTimer, setCommands, _openCC: openCC, _cc: (v) => { Object.assign(cc, v); sendCC(); }, _testWindows, _testSys: (v) => { Object.assign(sys, v); push(); }, isOpen: () => !!win };

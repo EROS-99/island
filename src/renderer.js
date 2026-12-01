@@ -445,6 +445,20 @@ function renderFocus() {
   }
 }
 
+// Partage l'état du minuteur (îlot à côté du dock), au plus une fois par seconde
+let lastTimerSig = '';
+function shareTimer() {
+  const idle = !focus.running && focus.phase === 'work' && focus.remaining === focus.total;
+  const st = {
+    visible: !idle, running: focus.running, phase: focus.phase,
+    remaining: Math.max(0, Math.round(focus.remaining / 1000)), total: Math.round(focus.total / 1000)
+  };
+  const sig = JSON.stringify(st);
+  if (sig !== lastTimerSig) { lastTimerSig = sig; api.timerState(st); }
+}
+setInterval(shareTimer, 500);
+api.onTimerCmd((cmd) => { if (cmd === 'toggle') startPause(); else if (cmd === 'reset') resetFocus(); });
+
 $('f-start').addEventListener('click', startPause);
 $('f-reset').addEventListener('click', resetFocus);
 $('f-skip').addEventListener('click', () => finishPhase(true));

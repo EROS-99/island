@@ -296,6 +296,14 @@ ipcMain.on('island:hover', (_e, isOpen) => {
   if (isOpen) setCapture(true);
 });
 ipcMain.on('app:log', (_e, msg) => log(msg));
+
+// Îlot du dock : minuteur (venant de la pilule) et commandes
+ipcMain.on('timer:state', (_e, st) => dock.setTimer(st));
+ipcMain.on('side:cmd', (_e, c) => {
+  if (!c) return;
+  if (c.media && media) media.send(c.media);                       // toggle / next / prev
+  if (c.timer && win && !win.isDestroyed()) win.webContents.send('timer:cmd', c.timer);
+});
 ipcMain.on('island:width', (_e, w, h) => {
   if (Number.isFinite(w)) pillWidth = w;
   if (Number.isFinite(h)) pillHeight = h;
@@ -432,6 +440,7 @@ if (!app.requestSingleInstanceLock()) {
 
     media = new MediaBridge((state) => {
       handleScreenState(state.fs);
+      dock.setMedia(state);
       if (win && !win.isDestroyed()) win.webContents.send('media:update', state);
     }, log);
     media.start();
@@ -480,6 +489,10 @@ if (!app.requestSingleInstanceLock()) {
 
     // Dock (barre des tâches)
     dock.init(settings, log);
+    dock.setCommands(
+      (cmd) => media && media.send(cmd),                                                      // musique
+      (cmd) => win && !win.isDestroyed() && win.webContents.send('timer:cmd', cmd)            // minuteur
+    );
 
     // Recentrer si l'écran change (résolution, 2e écran…)
     screen.on('display-metrics-changed', placeWindow);
