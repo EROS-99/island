@@ -138,7 +138,7 @@ const SECTIONS = [
       { type: 'cursorColor' },
       { type: 'segment', key: 'cursor.size', label: 'Taille', options: [[32, 'Petit'], [48, 'Moyen'], [64, 'Grand'], [96, 'Très grand'], [128, 'Géant']] },
       { type: 'toggle', key: 'cursor.anim', label: 'Animation', when: (S) => S['cursor.theme'] !== 'custom',
-        desc: 'Les yeux clignent, le fantôme flotte, le néon pulse… (Occupé tourne toujours)' }
+        desc: 'Les yeux clignent, les flammes dansent, la fumée d\'ombre bouge, le néon pulse… (Occupé tourne toujours)' }
     ] },
     { title: 'Aperçu', rows: [{ type: 'cursorPreview' }] }
   ] },

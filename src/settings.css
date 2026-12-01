@@ -175,7 +175,7 @@ h1 { font-size: 21px; font-weight: 700; margin: 4px 0 16px; }
 .fx-zv { width: 36px; text-align: right; font-variant-numeric: tabular-nums; color: #d1d1d6; }
 
 /* ---------- Curseurs ---------- */
-.cur-themes { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.cur-themes { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
 .cur-theme { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 4px 8px; border-radius: 10px;
   background: #3a3a3c; border: 2px solid transparent; color: #fff; cursor: pointer; font: inherit; font-size: 12px; }
 .cur-theme:hover { background: #48484a; }

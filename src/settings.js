@@ -45,7 +45,7 @@ const DEFAULTS = {
 
   // Curseurs Island (remplacent ceux de Windows)
   'cursor.enabled': false,
-  'cursor.theme': 'blob',            // blob | ghost | cat | neon | candy | custom
+  'cursor.theme': 'blob',            // blob | ghost | cat | neon | candy | flame | shadow | rolled | custom
   'cursor.color': '#5ad41e',
   'cursor.size': 48,                 // 32 | 48 | 64 | 96 | 128 px
   'cursor.anim': true,               // yeux qui clignent, néon qui pulse…
@@ -134,7 +134,7 @@ const ENUMS = {
   'dock.size': ['small', 'medium', 'large'],
   'dock.startButton': ['launcher', 'windows'],
   'dock.layout': ['full', 'floating'],
-  'cursor.theme': ['blob', 'ghost', 'cat', 'neon', 'candy', 'custom'],
+  'cursor.theme': ['blob', 'ghost', 'cat', 'neon', 'candy', 'flame', 'shadow', 'rolled', 'custom'],
   'cursor.size': [32, 48, 64, 96, 128]
 };
 
