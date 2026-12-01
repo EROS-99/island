@@ -17,6 +17,51 @@ using System.Runtime.InteropServices;
 using System.Text;
 
 namespace IslandDock {
+  // ---------- Volume du son (Core Audio de Windows) ----------
+  [Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IAudioEndpointVolume {
+    int f(); int g(); int h(); int i();
+    int SetMasterVolumeLevelScalar(float level, Guid ctx);
+    int j();
+    int GetMasterVolumeLevelScalar(out float level);
+    int k(); int l(); int m(); int n();
+    int SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, Guid ctx);
+    int GetMute(out bool mute);
+  }
+  [Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IMMDevice { int Activate(ref Guid id, int clsCtx, int p, out IAudioEndpointVolume v); }
+  [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IMMDeviceEnumerator { int f(); int GetDefaultAudioEndpoint(int flow, int role, out IMMDevice dev); }
+  [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumeratorComObject { }
+
+  public static class Audio {
+    static IAudioEndpointVolume vol;
+    // Relit la sortie audio par défaut (écouteurs branchés, AirPods…)
+    public static void Refresh() {
+      try {
+        var en = new MMDeviceEnumeratorComObject() as IMMDeviceEnumerator;
+        IMMDevice dev;
+        if (en.GetDefaultAudioEndpoint(0, 1, out dev) != 0 || dev == null) { vol = null; return; }
+        var id = typeof(IAudioEndpointVolume).GUID;
+        IAudioEndpointVolume v;
+        vol = dev.Activate(ref id, 23, 0, out v) == 0 ? v : null;
+      } catch { vol = null; }
+    }
+    public static int Level() {
+      if (vol == null) Refresh();
+      float l; if (vol == null || vol.GetMasterVolumeLevelScalar(out l) != 0) return -1;
+      return (int)Math.Round(l * 100);
+    }
+    public static bool Muted() { bool m = false; if (vol != null) vol.GetMute(out m); return m; }
+    public static void SetLevel(int pct) {
+      if (vol == null) Refresh();
+      if (vol == null) return;
+      vol.SetMasterVolumeLevelScalar(Math.Max(0, Math.Min(100, pct)) / 100f, Guid.Empty);
+      if (pct > 0) vol.SetMute(false, Guid.Empty);
+    }
+    public static void ToggleMute() { if (vol == null) Refresh(); if (vol != null) vol.SetMute(!Muted(), Guid.Empty); }
+  }
+
   public class Win {
     public long hwnd; public string title; public string exe; public int pid;
     public bool minimized; public bool active;
@@ -281,7 +326,12 @@ function Restore-Taskbar {
 
 $stdin = New-Object System.IO.StreamReader([Console]::OpenStandardInput())
 $pending = $stdin.ReadLineAsync()
-Write-Json @{ type = 'ready'; autohide = $origAutoHide }
+# Ce PC a-t-il une batterie ? (sinon : PC fixe, on n'affiche pas de batterie)
+$hasBattery = $false
+try { $hasBattery = @(Get-CimInstance -ClassName Win32_Battery -ErrorAction Stop).Count -gt 0 } catch { }
+Write-Json @{ type = 'ready'; autohide = $origAutoHide; battery = $hasBattery }
+$lastVol = ''
+$volTick = 0
 
 $lastSig = ''
 $tick = 0
@@ -338,6 +388,10 @@ try {
             }
           }
           'keys'     { [IslandDock.Native]::Keys([byte[]]@($c.vks)) }
+          'volume'   {
+            if ($c.mute) { [IslandDock.Audio]::ToggleMute() }
+            else { [IslandDock.Audio]::SetLevel([IslandDock.Audio]::Level() + [int]$c.delta) }
+          }
           'appbar'   {
             if ($c.on) {
               if ($appBar -and $appBar -ne [long]$c.hwnd) { Remove-AppBar }
@@ -350,6 +404,14 @@ try {
       } catch { Write-Json @{ type = 'error'; message = $_.Exception.Message } }
       $pending = $stdin.ReadLineAsync()
     }
+
+    # --- Volume : envoyé seulement s'il change (sortie audio relue toutes les ~5 s) ---
+    try {
+      $volTick++
+      if ($volTick -ge 10) { $volTick = 0; [IslandDock.Audio]::Refresh() }
+      $lv = [IslandDock.Audio]::Level(); $mu = [IslandDock.Audio]::Muted()
+      if ("$lv|$mu" -ne $lastVol) { $lastVol = "$lv|$mu"; Write-Json @{ type = 'volume'; level = $lv; mute = $mu } }
+    } catch { }
 
     # --- Panneau des icônes cachées : dès qu'il se ferme, la barre Windows repart ---
     if ($peeking) {
@@ -386,7 +448,7 @@ try {
       $tick = 0
       if ($ParentPid -and -not (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue)) { break }
     }
-    Start-Sleep -Milliseconds 500
+    Start-Sleep -Milliseconds 300
   }
 } finally {
   Restore-Taskbar   # quoi qu'il arrive, la barre Windows est remise comme avant

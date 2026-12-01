@@ -23,13 +23,12 @@
       <button id="peek" class="sbtn" title="Icônes cachées : montre la barre Windows quelques secondes">
         <svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg>
       </button>
-      <button id="quick" class="sbtn" title="Wi-Fi, son, Bluetooth… (Windows + A)">
-        <svg id="net-on" viewBox="0 0 24 24"><path d="M2 8.8a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/></svg>
-        <svg id="net-off" viewBox="0 0 24 24" hidden><path d="M2 8.8a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M3 3l18 18"/></svg>
-        <svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>
+      <button id="quick" class="sbtn" title="Wi-Fi, son, Bluetooth… (Windows + A) · molette : volume">
+        <svg id="net-icon" viewBox="0 0 24 24"></svg>
+        <svg id="vol-icon" viewBox="0 0 24 24"></svg>
       </button>
       <button id="bat" class="sbtn bat" title="Batterie" hidden>
-        <svg viewBox="0 0 28 24"><rect x="2" y="7" width="20" height="10" rx="2.5"/><path d="M24.5 10.5v3"/><rect id="bat-fill" x="4" y="9" width="16" height="6" rx="1" fill="currentColor" stroke="none"/></svg>
+        <svg viewBox="0 0 28 24"><rect x="2" y="7" width="20" height="10" rx="2.5"/><path d="M24.5 10.5v3"/><rect id="bat-fill" x="4" y="9" width="16" height="6" rx="1" fill="currentColor" stroke="none"/><path id="bat-bolt" class="bolt" d="M13.5 6.5 9.5 12.5h3.2l-1.4 5 4.2-6.2h-3.2z"/></svg>
         <span id="bat-pct">–</span>
       </button>
       <button id="clock" class="sbtn clock" title="Notifications et calendrier (Windows + N)">

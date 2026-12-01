@@ -25,6 +25,8 @@ const icons = new Map();
 const windowIcons = new Map();   // icône réelle des fenêtres ouvertes, par programme
 const shellIcons = new Map();    // icône donnée par Windows pour un raccourci / fichier (null = demandée)
 let hiddenForFullscreen = false;
+// Zone système : batterie présente ?, volume, réseau
+const sys = { battery: null, volume: -1, mute: false, net: null };
 let lastBounds = '';
 
 const pinsFile = () => path.join(app.getPath('userData'), 'dock.json');
@@ -147,7 +149,7 @@ async function state() {
   }
   return {
     items, size: settings.get('dock.size'), style: settings.get('dock.style'),
-    replace: settings.get('dock.replace'), maxSlots: maxSlots()
+    replace: settings.get('dock.replace'), maxSlots: maxSlots(), sys
   };
 }
 const slim = (w) => ({ hwnd: w.hwnd, title: w.title, minimized: w.minimized, active: w.active });
@@ -239,7 +241,7 @@ function reserveSpace(heightDip) {
   if (!win || win.isDestroyed()) return;
   const on = settings.get('dock.replace') && settings.get('dock.reserve');
   const scale = screen.getPrimaryDisplay().scaleFactor || 1;
-  const height = Math.round((heightDip + 4) * scale);     // en pixels réels de l'écran
+  const height = Math.ceil(heightDip * scale);             // en pixels réels de l'écran, au pixel près
   const key = on ? `${hwndOf(win)}:${height}` : 'off';
   if (key === reservedFor) return;
   reservedFor = key;
@@ -281,7 +283,8 @@ function startBridge() {
     let ev;
     try { ev = JSON.parse(line); } catch { return; }
     if (ev.type === 'ready') {
-      log('[dock] actif · barre Windows', ev.autohide ? 'déjà masquée automatiquement' : 'visible');
+      log('[dock] actif · barre Windows', ev.autohide ? 'déjà masquée automatiquement' : 'visible', '· batterie :', ev.battery ? 'oui' : 'non');
+      sys.battery = !!ev.battery;
       if (settings.get('dock.replace')) send({ cmd: 'replace', on: true });
       reservedFor = '';
       if (lastDockHeight) setTimeout(() => reserveSpace(lastDockHeight), 500);
@@ -290,6 +293,10 @@ function startBridge() {
     } else if (ev.type === 'windows') {
       windows = (ev.list || []).filter((w) => w && w.hwnd);
       push();
+    } else if (ev.type === 'volume') {
+      sys.volume = ev.level;
+      sys.mute = !!ev.mute;
+      if (win && !win.isDestroyed()) win.webContents.send('dock:sysState', sys);
     } else if (ev.type === 'fileicon') {
       shellIcons.set(ev.path, ev.png ? 'data:image/png;base64,' + ev.png : null);
       if (ev.png) push();
@@ -388,6 +395,7 @@ const SYS_KEYS = {
   notif: [0x5B, 0x4E],     // Windows + N : notifications et calendrier
   desktop: [0x5B, 0x44]    // Windows + D : afficher le bureau
 };
+ipcMain.on('dock:volume', (_e, v) => send({ cmd: 'volume', delta: Number(v && v.delta) || 0, mute: !!(v && v.mute) }));
 ipcMain.on('dock:sys', (_e, what) => {
   if (what === 'peek') send({ cmd: 'peek' });
   else if (SYS_KEYS[what]) send({ cmd: 'keys', vks: SYS_KEYS[what] });
@@ -454,7 +462,16 @@ function setFullscreen(hidden) {
   if (hidden) win.hide(); else win.showInactive();
 }
 
+// État du réseau : le plus « utile » d'abord (avec Internet, puis Wi-Fi)
+function setNet(list) {
+  const nets = Array.isArray(list) ? list : [];
+  const best = nets.find((n) => n.internet && n.type === 'wifi') || nets.find((n) => n.internet)
+    || nets.find((n) => n.type === 'wifi') || nets[0] || null;
+  sys.net = best ? { type: best.type, name: best.name, internet: !!best.internet } : { type: 'none' };
+  if (win && !win.isDestroyed()) win.webContents.send('dock:sysState', sys);
+}
+
 // Pour l'aperçu / les tests : remplace la liste des fenêtres
 function _testWindows(list) { windows = list; push(); }
 
-module.exports = { init, stop: disable, setFullscreen, _testWindows, isOpen: () => !!win };
+module.exports = { init, stop: disable, setFullscreen, setNet, _testWindows, _testSys: (v) => { Object.assign(sys, v); push(); }, isOpen: () => !!win };

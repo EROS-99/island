@@ -56,6 +56,8 @@ contextBridge.exposeInMainWorld('islandApi', {
   dockMenu: (key) => ipcRenderer.send('dock:menu', key),
   dockStart: () => ipcRenderer.send('dock:start'),
   dockSys: (what) => ipcRenderer.send('dock:sys', what),
+  dockVolume: (v) => ipcRenderer.send('dock:volume', v),
+  onDockSys: (cb) => ipcRenderer.on('dock:sysState', (_e, st) => cb(st)),
   dockOverflow: (keys, anchor) => ipcRenderer.send('dock:overflow', keys, anchor),
   onDockOverflow: (cb) => ipcRenderer.on('dock:overflowItems', (_e, data) => cb(data)),
   dockWidth: (w) => ipcRenderer.send('dock:width', w),

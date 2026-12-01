@@ -57,7 +57,10 @@ function Get-Networks {
         $a = Get-NetAdapter -InterfaceIndex $p.InterfaceIndex
         if ("$($a.PhysicalMediaType) $($a.InterfaceDescription) $($a.Name)" -match '802\.11|wi-?fi|wireless|sans fil|wlan') { $type = 'wifi' }
       } catch { }
-      $out["$type|$($p.Name)"] = @{ type = $type; name = $p.Name }
+      # Internet = accès à Internet ; LocalNetwork / NoTraffic = connecté mais sans Internet
+      $conn = "$($p.IPv4Connectivity)"
+      if ($conn -ne 'Internet' -and "$($p.IPv6Connectivity)" -eq 'Internet') { $conn = 'Internet' }
+      $out["$type|$($p.Name)"] = @{ type = $type; name = $p.Name; internet = ($conn -eq 'Internet') }
     }
   } catch { }
   return $out
@@ -70,7 +73,12 @@ catch { $useEvents = $false }
 
 $prev = Get-Devices
 $prevNet = Get-Networks
+function Net-State($nets) {
+  return @($nets.Values | ForEach-Object { @{ type = $_.type; name = $_.name; internet = $_.internet } })
+}
+$lastNetSig = ''
 Write-Json @{ type = 'ready'; events = $useEvents; devices = $prev.Count; networks = @($prevNet.Values | ForEach-Object { $_.name }) }
+Write-Json @{ type = 'netstate'; list = (Net-State $prevNet) }
 
 $netTick = 0
 while ($true) {
@@ -103,11 +111,14 @@ while ($true) {
 
   # Réseau : toutes les ~6 s
   $netTick++
-  if ($netTick -ge 2) {
+  if ($netTick -ge 1) {
     $netTick = 0
     $curNet = Get-Networks
     foreach ($k in $curNet.Keys) { if (-not $prevNet.ContainsKey($k)) { Write-Json @{ type = 'network'; action = 'connected'; net = $curNet[$k].type; name = $curNet[$k].name } } }
     foreach ($k in $prevNet.Keys) { if (-not $curNet.ContainsKey($k)) { Write-Json @{ type = 'network'; action = 'disconnected'; net = $prevNet[$k].type; name = $prevNet[$k].name } } }
     $prevNet = $curNet
+    # État complet pour le dock (icône Wi-Fi), seulement s'il change
+    $sig = ($curNet.Values | ForEach-Object { "$($_.type)|$($_.name)|$($_.internet)" } | Sort-Object) -join ';'
+    if ($sig -ne $lastNetSig) { $lastNetSig = $sig; Write-Json @{ type = 'netstate'; list = (Net-State $curNet) } }
   }
 }

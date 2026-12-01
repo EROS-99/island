@@ -458,7 +458,10 @@ if (!app.requestSingleInstanceLock()) {
     }, log);
     downloads.start();
 
-    devices = new DeviceWatcher((ev) => sendActivity({ source: 'device', ...ev }), log);
+    devices = new DeviceWatcher((ev) => {
+      if (ev.type === 'netstate') { dock.setNet(ev.list); return; }   // état du réseau → icône Wi-Fi du dock
+      sendActivity({ source: 'device', ...ev });
+    }, log);
     devices.start();
 
     // Textes copiés

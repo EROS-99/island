@@ -28,7 +28,7 @@ class DeviceWatcher {
         return;
       }
       if (ev.type === 'error') { this.log('[appareils] erreur :', ev.message); return; }
-      this.log('[appareils]', ev.type, ev.action, ev.kind || ev.net || '', '-', ev.name || '');
+      if (ev.type !== 'netstate') this.log('[appareils]', ev.type, ev.action, ev.kind || ev.net || '', '-', ev.name || '');
       this.onEvent(ev);
     });
     this.proc.stderr.on('data', (d) => this.log('[appareils]', d.toString().trim()));

@@ -9,6 +9,7 @@ function render(st) {
   document.documentElement.style.setProperty('--cell', (SIZES[st.size] || 48) + 'px');
   document.body.classList.toggle('acrylic', st.style === 'acrylic');
   document.body.classList.toggle('replace', !!st.replace);
+  if (st.sys) renderSys(st.sys);
 
   // Comme Windows : un nombre de places, le reste derrière le bouton ⋯
   let visible = st.items;
@@ -86,29 +87,91 @@ $('bat').addEventListener('click', () => api.dockSys('quick'));
 $('clock').addEventListener('click', () => api.dockSys('notif'));
 $('desk').addEventListener('click', () => api.dockSys('desktop'));
 
+// Icônes de la zone système (dessinées selon l'état réel)
+const NET_ICONS = {
+  wifi: '<path d="M2 8.8a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/>',
+  wifiLimited: '<path d="M2 8.8a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/><circle class="warn" cx="19.5" cy="18.5" r="3.5"/>',
+  ethernet: '<rect x="4" y="4" width="16" height="12" rx="2"/><path d="M8 20h8M12 16v4M8 9v3M12 9v3M16 9v3"/>',
+  ethernetLimited: '<rect x="4" y="4" width="16" height="12" rx="2"/><path d="M8 20h8M12 16v4M8 9v3M12 9v3M16 9v3"/><circle class="warn" cx="19.5" cy="18.5" r="3.5"/>',
+  none: '<path d="M2 8.8a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0" opacity=".35"/><path d="M3 3l18 18"/>'
+};
+const VOL_BASE = '<path d="M4 9v6h4l5 4V5L8 9z"/>';
+const VOL_ICONS = {
+  mute: VOL_BASE + '<path d="M16 9l5 6M21 9l-5 6"/>',
+  low: VOL_BASE + '<path d="M16.5 10a3 3 0 0 1 0 4"/>',
+  mid: VOL_BASE + '<path d="M16.5 8.5a5 5 0 0 1 0 7"/>',
+  high: VOL_BASE + '<path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>'
+};
+let sysState = { battery: null, volume: -1, mute: false, net: null };
+
+function renderSys(st) {
+  if (st) sysState = { ...sysState, ...st };
+  const s = sysState;
+
+  // Réseau : état réel (hors ligne, sans Internet, Wi-Fi, câble)
+  const n = s.net;
+  let netKey = 'wifi';
+  let netTitle = 'Réseau';
+  if (n) {
+    if (n.type === 'none') { netKey = 'none'; netTitle = 'Hors ligne'; }
+    else if (n.type === 'ethernet') { netKey = n.internet ? 'ethernet' : 'ethernetLimited'; netTitle = `Câble · ${n.name}`; }
+    else { netKey = n.internet ? 'wifi' : 'wifiLimited'; netTitle = `Wi-Fi · ${n.name}`; }
+    if (n.type !== 'none' && !n.internet) netTitle += ' · pas d\'accès à Internet';
+  } else if (!navigator.onLine) { netKey = 'none'; netTitle = 'Hors ligne'; }
+  $('net-icon').innerHTML = NET_ICONS[netKey];
+
+  // Son : niveau réel du volume de Windows
+  let volKey = 'high';
+  let volTitle = 'Volume';
+  if (s.volume >= 0) {
+    volKey = s.mute || s.volume === 0 ? 'mute' : s.volume < 34 ? 'low' : s.volume < 67 ? 'mid' : 'high';
+    volTitle = s.mute ? 'Son coupé' : `Volume ${s.volume} %`;
+  }
+  $('vol-icon').innerHTML = VOL_ICONS[volKey];
+  $('quick').title = `${netTitle}\n${volTitle}\nClic : réglages rapides · molette : volume · clic du milieu : couper le son`;
+  renderBattery();
+}
+api.onDockSys(renderSys);
+
+// Molette sur Wi-Fi / son : volume +/- ; clic du milieu : couper le son
+$('quick').addEventListener('wheel', (e) => {
+  e.preventDefault();
+  api.dockVolume({ delta: e.deltaY < 0 ? 4 : -4 });
+}, { passive: false });
+$('quick').addEventListener('auxclick', (e) => { if (e.button === 1) api.dockVolume({ mute: true }); });
+
 function tick() {
   const now = new Date();
   $('clk-time').textContent = now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
   $('clk-date').textContent = now.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' });
-  $('net-on').hidden = !navigator.onLine;
-  $('net-off').hidden = navigator.onLine;
 }
 tick();
 setInterval(tick, 1000);
 
+// Batterie : affichée même branchée ; couleur selon le niveau
+let bat = null;
+function renderBattery() {
+  const b = bat;
+  // PC fixe (pas de batterie) : rien à afficher
+  if (!b || sysState.battery === false) { $('bat').hidden = true; return; }
+  $('bat').hidden = false;
+  const pct = Math.round(b.level * 100);
+  $('bat-pct').textContent = pct + ' %';
+  $('bat-fill').setAttribute('width', String(Math.max(1.5, 16 * b.level)));
+  const c = $('bat').classList;
+  c.toggle('charging', b.charging);
+  c.toggle('full', b.charging);
+  c.toggle('low', !b.charging && pct <= 15);
+  c.toggle('mid', !b.charging && pct > 15 && pct <= 30);
+  $('bat').title = `Batterie ${pct} %` + (b.charging ? (pct >= 100 ? ' · branchée, chargée' : ' · en charge') : '');
+}
 if (navigator.getBattery) {
   navigator.getBattery().then((b) => {
-    const upd = () => {
-      const desktop = b.charging && b.level === 1 && b.chargingTime === 0;
-      $('bat').hidden = desktop;
-      const pct = Math.round(b.level * 100);
-      $('bat-pct').textContent = pct + ' %';
-      $('bat-fill').setAttribute('width', String(Math.max(1, 16 * b.level)));
-      $('bat').classList.toggle('charging', b.charging);
-      $('bat').classList.toggle('low', !b.charging && pct <= 20);
-      $('bat').title = `Batterie ${pct} %` + (b.charging ? ' · en charge' : '');
-    };
-    ['levelchange', 'chargingchange', 'chargingtimechange'].forEach((ev) => b.addEventListener(ev, upd));
-    upd();
+    bat = b;
+    ['levelchange', 'chargingchange', 'chargingtimechange', 'dischargingtimechange'].forEach((ev) => b.addEventListener(ev, renderBattery));
+    renderBattery();
   }).catch(() => {});
 }
+window.addEventListener('online', () => renderSys());
+window.addEventListener('offline', () => renderSys());
+renderSys();
