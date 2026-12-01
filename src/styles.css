@@ -136,7 +136,7 @@ html, body {
 .fill { height: 100%; width: 0; background: #fff; border-radius: 2px; }
 .times { display: flex; justify-content: space-between; font-size: 10px; color: #888; margin-top: 4px; }
 
-.m-controls { display: flex; justify-content: center; align-items: center; gap: 18px; }
+.m-controls { display: flex; justify-content: center; align-items: center; gap: 14px; }
 .ctl {
   background: none; border: none; cursor: pointer; padding: 4px;
   display: flex; border-radius: 50%; transition: transform .12s, background .2s;
@@ -145,6 +145,8 @@ html, body {
 .ctl:active { transform: scale(.88); }
 .ctl svg { width: 18px; height: 18px; fill: #fff; }
 .ctl.big svg { width: 26px; height: 26px; }
+.ctl.stop svg { width: 17px; height: 17px; fill: #bbb; }
+.ctl.stop:hover svg { fill: #ff6b6b; }
 #i-pause { display: none; }
 .island.playing #i-play { display: none; }
 .island.playing #i-pause { display: block; }

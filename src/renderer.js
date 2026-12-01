@@ -92,7 +92,10 @@ const cleanArtist = (a) => (a || '').replace(/\s*-\s*Topic$/i, '');
 
 let lastMedia = null;
 let pausedSince = 0;     // moment où la musique a été mise en pause (0 = en lecture)
+let stoppedKey = null, stoppedAt = 0;   // musique arrêtée avec le bouton Stop
 function onMedia(m) {
+  // Juste après un Stop, ignorer les derniers états « en lecture » encore en route
+  if (m && m.active && stoppedKey && m.key === stoppedKey && Date.now() - stoppedAt < 2000) m = { active: false };
   lastMedia = m;
   if (m && m.status === 'Playing') pausedSince = 0;
   else if (!pausedSince) pausedSince = Date.now();
@@ -203,6 +206,13 @@ setInterval(render, 200);
 document.querySelectorAll('.ctl').forEach((b) =>
   b.addEventListener('click', () => {
     api.mediaCmd(b.dataset.cmd);
+    if (b.dataset.cmd === 'stop') {
+      // On retire tout de suite la musique de la pilule ; Windows confirme juste après
+      stoppedKey = media ? media.key : null;
+      stoppedAt = Date.now();
+      onMedia({ active: false });
+      return;
+    }
     if (b.dataset.cmd === 'toggle' && media) {
       // Réaction immédiate à l'écran, Windows confirme juste après
       media.position = currentPos();

@@ -4,7 +4,7 @@ const readline = require('readline');
 const path = require('path');
 
 const SCRIPT = path.join(__dirname, 'media.ps1').replace('app.asar', 'app.asar.unpacked');
-const COMMANDS = new Set(['toggle', 'next', 'prev']);
+const COMMANDS = new Set(['toggle', 'next', 'prev', 'stop']);
 
 class MediaBridge {
   constructor(onUpdate, logger = console.log) {
@@ -40,7 +40,14 @@ class MediaBridge {
   // Affiche dans le terminal les changements (utile pour le diagnostic)
   log(st) {
     if (st.error) this.out('[media] erreur :', st.error);
-    if (!st.active) { if (this.last !== 'none') this.out('[media] aucune musique'); this.last = 'none'; return; }
+    if (!st.active) {
+      const why = st.hidden === 'stop' ? 'none-stop' : st.hidden === 'silence' ? 'none-silence' : 'none';
+      if (this.last !== why) this.out(why === 'none-stop' ? '[media] musique arrêtée depuis Island'
+        : why === 'none-silence' ? '[media] musique cachée : « en lecture » mais aucun son depuis 60 s'
+        : '[media] aucune musique');
+      this.last = why; return;
+    }
+    if (st.silent >= 10 && this.lastSilent !== st.key) { this.lastSilent = st.key; this.out('[media] aucun son depuis 10 s : affichée en pause'); }
     const sig = `${st.app} | ${st.status} | ${st.title} — ${st.artist}`;
     if (sig !== this.last) {
       this.last = sig;
