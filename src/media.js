@@ -23,8 +23,7 @@ class MediaBridge {
     readline.createInterface({ input: this.proc.stdout }).on('line', (line) => {
       let state;
       try { state = JSON.parse(line); } catch { return; /* ligne incomplète */ }
-      this.log(state);
-      this.onUpdate(state);
+      try { this.log(state); this.onUpdate(state); } catch (e) { this.out('[media] événement ignoré :', e.message); }
     });
     this.proc.stderr.on('data', (d) => this.out('[media]', d.toString().trim()));
 

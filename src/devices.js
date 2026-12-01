@@ -5,12 +5,16 @@ const path = require('path');
 
 const SCRIPT = path.join(__dirname, 'devices.ps1').replace('app.asar', 'app.asar.unpacked');
 
+// PowerShell envoie un objet seul (pas une liste) quand il n'y a qu'un élément
+const asList = (v) => (Array.isArray(v) ? v : v ? [v] : []);
+
 class DeviceWatcher {
   constructor(onEvent, logger = console.log) {
     this.onEvent = onEvent;
     this.log = logger;
     this.proc = null;
     this.stopping = false;
+    this.lastNet = null;
   }
 
   start() {
@@ -22,19 +26,8 @@ class DeviceWatcher {
     readline.createInterface({ input: this.proc.stdout }).on('line', (line) => {
       let ev;
       try { ev = JSON.parse(line); } catch { return; }
-      if (ev.type === 'ready') {
-        this.log('[appareils] surveillance active', ev.events ? '(événements Windows)' : '(vérification régulière)',
-          '· réseaux :', (ev.networks || []).join(', ') || 'aucun');
-        return;
-      }
-      if (ev.type === 'error') { this.log('[appareils] erreur :', ev.message); return; }
-      if (ev.type === 'netstate') {
-        const list = (ev.list || []).filter((n) => n && typeof n === 'object');
-        const sig = list.map((n) => `${n.type}:${n.name}:${n.internet ? 'internet' : 'local'}`).join(', ');
-        if (sig !== this.lastNet) { this.lastNet = sig; this.log('[appareils] réseau :', sig || 'aucun réseau détecté'); }
-        ev.list = list;
-      } else this.log('[appareils]', ev.type, ev.action, ev.kind || ev.net || '', '-', ev.name || '');
-      this.onEvent(ev);
+      // Un événement mal formé ne doit jamais faire planter Island
+      try { this.handle(ev); } catch (e) { this.log('[appareils] événement ignoré :', e.message); }
     });
     this.proc.stderr.on('data', (d) => this.log('[appareils]', d.toString().trim()));
     this.proc.on('exit', (code) => {
@@ -44,6 +37,25 @@ class DeviceWatcher {
         setTimeout(() => this.start(), 10000);
       }
     });
+  }
+
+  handle(ev) {
+    if (!ev || typeof ev !== 'object') return;
+    if (ev.type === 'ready') {
+      this.log('[appareils] surveillance active', ev.events ? '(événements Windows)' : '(vérification régulière)',
+        '· réseaux :', asList(ev.networks).join(', ') || 'aucun');
+      return;
+    }
+    if (ev.type === 'error') { this.log('[appareils] erreur :', ev.message); return; }
+    if (ev.type === 'netstate') {
+      const list = asList(ev.list).filter((n) => n && typeof n === 'object');
+      const sig = list.map((n) => `${n.type}:${n.name}:${n.internet ? 'internet' : 'local'}`).join(', ');
+      if (sig !== this.lastNet) { this.lastNet = sig; this.log('[appareils] réseau :', sig || 'aucun réseau détecté'); }
+      ev.list = list;
+    } else {
+      this.log('[appareils]', ev.type, ev.action, ev.kind || ev.net || '', '-', ev.name || '');
+    }
+    this.onEvent(ev);
   }
 
   stop() {

@@ -421,6 +421,11 @@ ipcMain.on('shelf:drag', (event, p) => {
 ipcMain.on('media:cmd', (_e, cmd) => media && media.send(cmd));
 ipcMain.handle('lyrics:get', (_e, info) => getLyrics(info));
 
+// Filet de sécurité : une erreur imprévue est notée dans le journal,
+// sans fenêtre d'erreur et sans arrêter Island
+process.on('uncaughtException', (e) => { try { log('[erreur]', e && e.stack ? e.stack : String(e)); } catch { } });
+process.on('unhandledRejection', (e) => { try { log('[erreur]', e && e.stack ? e.stack : String(e)); } catch { } });
+
 // Une seule instance à la fois
 if (!app.requestSingleInstanceLock()) {
   app.quit();

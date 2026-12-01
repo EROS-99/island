@@ -78,7 +78,7 @@ function Net-State($nets) {
 }
 $lastNetSig = ''
 Write-Json @{ type = 'ready'; events = $useEvents; devices = $prev.Count; networks = @($prevNet.Values | ForEach-Object { $_.name }) }
-Write-Json @{ type = 'netstate'; list = (Net-State $prevNet) }
+Write-Json @{ type = 'netstate'; list = @(Net-State $prevNet) }
 
 $netTick = 0
 while ($true) {
@@ -119,6 +119,6 @@ while ($true) {
     $prevNet = $curNet
     # État complet pour le dock (icône Wi-Fi), seulement s'il change
     $sig = ($curNet.Values | ForEach-Object { "$($_.type)|$($_.name)|$($_.internet)" } | Sort-Object) -join ';'
-    if ($sig -ne $lastNetSig) { $lastNetSig = $sig; Write-Json @{ type = 'netstate'; list = (Net-State $curNet) } }
+    if ($sig -ne $lastNetSig) { $lastNetSig = $sig; Write-Json @{ type = 'netstate'; list = @(Net-State $curNet) } }
   }
 }

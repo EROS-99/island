@@ -22,7 +22,7 @@ class KeyWatcher {
       let ev;
       try { ev = JSON.parse(line); } catch { return; }
       if (ev.type === 'ready') { this.log('[clavier] actif · Verr. Maj', ev.caps ? 'activée' : 'désactivée'); return; }
-      this.onEvent(ev);
+      try { this.onEvent(ev); } catch (e) { this.log('[clavier] événement ignoré :', e.message); }
     });
     this.proc.stderr.on('data', (d) => this.log('[clavier]', d.toString().trim()));
     this.proc.on('exit', (code) => {

@@ -41,6 +41,8 @@ let lastBounds = '';
 
 const pinsFile = () => path.join(app.getPath('userData'), 'dock.json');
 const norm = (p) => (p || '').toLowerCase();
+// PowerShell envoie un objet seul (pas une liste) quand il n'y a qu'un élément
+const asList = (v) => (Array.isArray(v) ? v : v ? [v] : []);
 
 // ---------- Applis épinglées ----------
 function loadPins() {
@@ -326,6 +328,17 @@ function startBridge() {
   readline.createInterface({ input: proc.stdout }).on('line', (line) => {
     let ev;
     try { ev = JSON.parse(line); } catch { return; }
+    try { onBridgeEvent(ev); } catch (e) { log('[dock] événement ignoré :', e.message); }
+  });
+  proc.stderr.on('data', (d) => log('[dock]', d.toString().trim()));
+  proc.on('exit', (code) => {
+    proc = null;
+    if (!stopping) { log('[dock] arrêté (code ' + code + '), relance dans 5 s'); setTimeout(startBridge, 5000); }
+  });
+}
+
+function onBridgeEvent(ev) {
+  {
     if (ev.type === 'ready') {
       log('[dock] actif · barre Windows', ev.autohide ? 'déjà masquée automatiquement' : 'visible', '· batterie :', ev.battery ? 'oui' : 'non');
       sys.battery = !!ev.battery;
@@ -335,10 +348,10 @@ function startBridge() {
       shellIcons.clear();
       push();
     } else if (ev.type === 'windows') {
-      windows = (ev.list || []).filter((w) => w && w.hwnd);
+      windows = asList(ev.list).filter((w) => w && w.hwnd);
       push();
     } else if (ev.type === 'apps') {
-      apps = (ev.list || []).filter((a) => a && a.id && a.name);
+      apps = asList(ev.list).filter((a) => a && a.id && a.name);
       try { fs.writeFileSync(appsFile(), JSON.stringify(apps)); } catch { }
       const missing = apps.filter((a) => !appIcons.has(a.id)).map((a) => a.id);
       for (const id of missing) appIcons.set(id, null);
@@ -376,12 +389,7 @@ function startBridge() {
     } else if (ev.type === 'icon') {
       if (ev.png) { windowIcons.set(norm(ev.exe), 'data:image/png;base64,' + ev.png); push(); }
     } else if (ev.type === 'error') log('[dock] erreur :', ev.message);
-  });
-  proc.stderr.on('data', (d) => log('[dock]', d.toString().trim()));
-  proc.on('exit', (code) => {
-    proc = null;
-    if (!stopping) { log('[dock] arrêté (code ' + code + '), relance dans 5 s'); setTimeout(startBridge, 5000); }
-  });
+  }
 }
 
 function stopBridge() {
@@ -809,7 +817,7 @@ ipcMain.on('side:width', (_e, w) => {
 // État du réseau : le plus « utile » d'abord (avec Internet, puis Wi-Fi)
 let lastNetList = [];
 function setNet(list) {
-  const nets = (Array.isArray(list) ? list : []).filter((n) => n && typeof n === 'object' && n.type);
+  const nets = asList(list).filter((n) => n && typeof n === 'object' && n.type);
   lastNetList = nets;
   const best = nets.find((n) => n.internet && n.type === 'wifi') || nets.find((n) => n.internet)
     || nets.find((n) => n.type === 'wifi') || nets[0] || null;
