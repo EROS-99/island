@@ -1,6 +1,6 @@
 {
   "name": "island",
-  "version": "0.15.0",
+  "version": "0.15.2",
   "description": "Dynamic Island pour Windows",
   "main": "src/main.js",
   "scripts": {

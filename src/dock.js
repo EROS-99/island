@@ -2,7 +2,7 @@
 // - applis épinglées (importées de la barre Windows au premier lancement)
 // - fenêtres ouvertes (via taskbar.ps1)
 // - remplace la barre des tâches de Windows (cachée, remise comme avant en quittant)
-const { app, BrowserWindow, screen, ipcMain, Menu, shell, nativeImage, dialog } = require('electron');
+const { app, BrowserWindow, screen, ipcMain, Menu, shell, nativeImage, dialog, net } = require('electron');
 const { spawn } = require('child_process');
 const readline = require('readline');
 const fs = require('fs');
@@ -12,6 +12,8 @@ const SCRIPT = path.join(__dirname, 'taskbar.ps1').replace('app.asar', 'app.asar
 const PINNED_DIR = path.join(process.env.APPDATA || '', 'Microsoft', 'Internet Explorer', 'Quick Launch', 'User Pinned', 'TaskBar');
 
 const SIZES = { small: 40, medium: 48, large: 56 };   // hauteur d'une case d'icône
+const system = require('./system');
+const isFull = () => settings.get('dock.layout') === 'full';
 
 let settings = null;
 let log = console.log;
@@ -32,6 +34,7 @@ const icons = new Map();
 const windowIcons = new Map();   // icône réelle des fenêtres ouvertes, par programme
 const shellIcons = new Map();    // icône donnée par Windows pour un raccourci / fichier (null = demandée)
 let hiddenForFullscreen = false;
+let peeking = false;
 // Zone système : batterie présente ?, volume, réseau
 const sys = { battery: null, volume: -1, mute: false, net: null };
 let lastBounds = '';
@@ -156,7 +159,8 @@ async function state() {
   }
   return {
     items, size: settings.get('dock.size'), style: settings.get('dock.style'),
-    replace: settings.get('dock.replace'), maxSlots: maxSlots(), sys, startButton: settings.get('dock.startButton')
+    replace: settings.get('dock.replace'), maxSlots: maxSlots(), sys, startButton: settings.get('dock.startButton'),
+    layout: settings.get('dock.layout')
   };
 }
 const slim = (w) => ({ hwnd: w.hwnd, title: w.title, minimized: w.minimized, active: w.active });
@@ -177,7 +181,13 @@ function maxSlots() {
   // Démarrer, la zone système et les boutons + / ⋯
   const d = screen.getPrimaryDisplay();
   const cell = (SIZES[settings.get('dock.size')] || SIZES.medium) + 4;
-  const fixed = 380 + cell * 3;
+  if (isFull()) {
+    // Pleine largeur : le centre doit laisser la place au widget (gauche) et au système (droite), de chaque côté
+    const sideZone = Math.max(330, 290);
+    const free = d.bounds.width - 2 * sideZone - cell * 3 - 40;
+    return Math.max(4, Math.min(24, Math.floor(free / cell)));
+  }
+  const fixed = 380 + cell * 3 + (settings.get('dock.side') ? 250 : 0);   // + place de l'îlot
   return Math.max(4, Math.min(24, Math.floor((d.workArea.width * 0.7 - fixed) / cell)));
 }
 
@@ -219,16 +229,27 @@ function closeOverflow() {
 }
 
 // ---------- Fenêtre du dock ----------
+let lastWidth = 0;
+let expected = null;   // position voulue du dock (remise en place si quelque chose le déplace)
 function place(width) {
   if (!win || win.isDestroyed()) return;
+  if (width) lastWidth = width;
   const d = screen.getPrimaryDisplay();
   const cell = SIZES[settings.get('dock.size')] || SIZES.medium;
   const h = cell + 20;
-  const w = Math.min(Math.max(Math.round(width || 200), 120), d.workArea.width - 40);
+  const margin0 = settings.get('dock.margin');
+  // Pleine largeur : toute la largeur de l'écran (avec la même marge sur les côtés)
+  const w = isFull() ? d.bounds.width - 2 * Math.max(margin0, 6)
+    : Math.min(Math.max(Math.round(lastWidth || 200), 120), d.workArea.width - 40);
+  // L'îlot (s'il est affiché) et le dock sont centrés ensemble, sans jamais sortir de l'écran
+  const sideW = sideShown && !isFull() ? Math.round(side.width) + 10 : 0;
+  const groupX = Math.max(d.bounds.x + 8, Math.round(d.bounds.x + (d.bounds.width - w - sideW) / 2));
   const margin = settings.get('dock.margin');
   // À la place de la barre Windows (bas de l'écran), ou au-dessus si on la garde
   const bottom = settings.get('dock.replace') ? d.bounds.y + d.bounds.height : d.workArea.y + d.workArea.height;
-  const b = { x: Math.round(d.bounds.x + (d.bounds.width - w) / 2), y: bottom - h - margin, width: w, height: h };
+  const b = { x: Math.min(groupX + sideW, d.bounds.x + d.bounds.width - w - 8), y: bottom - h - margin, width: w, height: h };
+  if (isFull()) b.x = d.bounds.x + Math.max(margin0, 6);
+  expected = b;
   const key = JSON.stringify(b);
   if (key === lastBounds) return;
   lastBounds = key;
@@ -256,6 +277,19 @@ function reserveSpace(heightDip) {
   send(on ? { cmd: 'appbar', on: true, hwnd: hwndOf(win), height } : { cmd: 'appbar', on: false });
 }
 
+let guardTimer = null;
+function guardPosition() {
+  clearTimeout(guardTimer);
+  guardTimer = setTimeout(() => {
+    if (!win || win.isDestroyed() || !expected) return;
+    const b = win.getBounds();
+    if (Math.abs(b.x - expected.x) > 2 || Math.abs(b.y - expected.y) > 2) {
+      log('[dock] déplacé par Windows (', b.x, b.y, ') : remis en place');
+      win.setBounds(expected);
+    }
+  }, 150);
+}
+
 function createWindow() {
   const acrylic = settings.get('dock.style') === 'acrylic';
   win = new BrowserWindow({
@@ -272,8 +306,10 @@ function createWindow() {
     try { win.setBackgroundMaterial('acrylic'); } catch (e) { log('[dock] flou indisponible :', e.message); }
   }
   win.setAlwaysOnTop(true, 'pop-up-menu');
+  win.on('moved', guardPosition);
+  win.on('move', guardPosition);
   win.loadFile(path.join(__dirname, 'dock.html'));
-  win.once('ready-to-show', () => { place(); if (!hiddenForFullscreen) win.showInactive(); push(); });
+  win.once('ready-to-show', () => { place(); if (!hiddenForFullscreen) win.showInactive(); push(); updateSide(); });
   win.on('closed', () => { win = null; });
 }
 
@@ -317,6 +353,13 @@ function startBridge() {
         saveAppIcons();
         sendLauncherSoon();
         if (pins.some((p) => p.appId === ev.id)) push();
+      }
+    } else if (ev.type === 'peek') {
+      // Panneau des icônes cachées de Windows : le dock s'efface pour ne pas se superposer à la barre Windows
+      peeking = !!ev.on;
+      if (win && !win.isDestroyed()) {
+        if (peeking) { win.hide(); if (sideWin && !sideWin.isDestroyed()) sideWin.hide(); }
+        else if (!hiddenForFullscreen) { win.showInactive(); updateSide(); }
       }
     } else if (ev.type === 'cc') {
       cc.brightness = ev.brightness;
@@ -633,6 +676,7 @@ function init(s, logger) {
   log = logger;
   loadPins();
   loadAppCache();
+  refreshWeather();
   if (settings.get('dock.enabled')) enable();
 
   settings.onChange((key, value) => {
@@ -646,6 +690,8 @@ function init(s, logger) {
     }
     if (key === 'dock.size' || key === 'dock.margin' || key === 'dock.maxApps') { lastBounds = ''; push(); }
     if (key === 'dock.side') updateSide();
+    if (key === 'dock.layout') { lastBounds = ''; lastWidth = 0; push(); updateSide(); }
+    if (key === 'weather.place') refreshWeather();
     if (key === 'dock.startButton') push();
     if (key === 'dock.reserve') { reservedFor = ''; reserveSpace(lastDockHeight); }
     if (key === 'dock.replace') {
@@ -680,17 +726,45 @@ function sideContent() {
   return null;
 }
 
+let sideShown = false;
 function placeSide() {
   if (!sideWin || sideWin.isDestroyed() || !win || win.isDestroyed()) return;
   const d = win.getBounds();
   const w = Math.round(side.width);
-  sideWin.setBounds({ x: d.x - w - 10, y: d.y, width: w, height: d.height });
+  const screenX = screen.getPrimaryDisplay().bounds.x;
+  sideWin.setBounds({ x: Math.max(screenX + 8, d.x - w - 10), y: d.y, width: w, height: d.height });
+}
+// L'îlot apparaît / disparaît : on recentre l'ensemble
+function setSideShown(v) {
+  if (v === sideShown) return;
+  sideShown = v;
+  lastBounds = '';
+  place();
 }
 
+// Météo (widget quand rien ne joue)
+let weather = null;
+async function refreshWeather() {
+  try { const w = await system.weather(); if (w && !w.error) { weather = w; updateSide(); } } catch { }
+}
+setInterval(refreshWeather, 15 * 60 * 1000);
+
 function updateSide() {
+  if (settings && isFull()) {
+    // Pleine largeur : le widget est dans le dock, l'îlot séparé n'est pas utilisé
+    if (sideWin && !sideWin.isDestroyed()) sideWin.hide();
+    setSideShown(false);
+    const content = sideContent() || (weather ? {
+      kind: 'weather', code: weather.code, day: weather.day, temp: Math.round(weather.temp),
+      place: weather.place, feels: Math.round(weather.feels)
+    } : { kind: 'weather', code: -1 });
+    if (win && !win.isDestroyed()) win.webContents.send('dock:widget', content);
+    return;
+  }
   const content = settings.get('dock.side') ? sideContent() : null;
   if (!content) {
     if (sideWin && !sideWin.isDestroyed()) sideWin.hide();
+    setSideShown(false);
     return;
   }
   if (!sideWin || sideWin.isDestroyed()) {
@@ -707,8 +781,9 @@ function updateSide() {
     return;
   }
   sideWin.webContents.send('side:state', { ...content, size: settings.get('dock.size') });
+  setSideShown(true);
   placeSide();
-  if (!sideWin.isVisible() && !hiddenForFullscreen && win && win.isVisible()) sideWin.showInactive();
+  if (!sideWin.isVisible() && !hiddenForFullscreen && !peeking && win && win.isVisible()) sideWin.showInactive();
 }
 
 function setMedia(st) {
@@ -722,17 +797,37 @@ function setMedia(st) {
 }
 function setTimer(st) { side.timer = st; updateSide(); sendCC(); }
 
-ipcMain.on('side:width', (_e, w) => { if (Number.isFinite(w) && Math.abs(w - side.width) > 1) { side.width = Math.min(Math.max(w, 120), 340); placeSide(); } });
+ipcMain.on('side:width', (_e, w) => {
+  if (Number.isFinite(w) && Math.abs(w - side.width) > 1) {
+    side.width = Math.min(Math.max(w, 120), 300);
+    lastBounds = '';
+    place();
+    placeSide();
+  }
+});
 
 // État du réseau : le plus « utile » d'abord (avec Internet, puis Wi-Fi)
+let lastNetList = [];
 function setNet(list) {
-  const nets = Array.isArray(list) ? list : [];
+  const nets = (Array.isArray(list) ? list : []).filter((n) => n && typeof n === 'object' && n.type);
+  lastNetList = nets;
   const best = nets.find((n) => n.internet && n.type === 'wifi') || nets.find((n) => n.internet)
     || nets.find((n) => n.type === 'wifi') || nets[0] || null;
-  sys.net = best ? { type: best.type, name: best.name, internet: !!best.internet } : { type: 'none' };
+  // Secours : si Windows ne nous dit rien mais qu'Internet répond, on est connecté
+  const online = safeOnline();
+  if (best) sys.net = { type: best.type, name: best.name, internet: !!best.internet || online === true && !nets.length };
+  else sys.net = online ? { type: 'unknown', name: '', internet: true } : { type: 'none' };
   if (win && !win.isDestroyed()) win.webContents.send('dock:sysState', sys);
   sendCC();
 }
+
+function safeOnline() { try { return net.isOnline(); } catch { return null; } }
+// Vérification régulière (au cas où le script réseau ne répond pas)
+setInterval(() => {
+  const online = safeOnline();
+  const cur = sys.net;
+  if (!cur || (cur.type === 'none' && online) || (cur.type === 'unknown' && !online)) setNet(lastNetList);
+}, 5000);
 
 // Pour l'aperçu / les tests : remplace la liste des fenêtres
 function _testWindows(list) { windows = list; push(); }

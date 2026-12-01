@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
 
 function Write-Json($obj) {
-  [Console]::Out.WriteLine(($obj | ConvertTo-Json -Compress))
+  [Console]::Out.WriteLine(($obj | ConvertTo-Json -Compress -Depth 5))
   [Console]::Out.Flush()
 }
 

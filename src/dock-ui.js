@@ -9,6 +9,7 @@ function render(st) {
   document.documentElement.style.setProperty('--cell', (SIZES[st.size] || 48) + 'px');
   document.body.classList.toggle('acrylic', st.style === 'acrylic');
   document.body.classList.toggle('replace', !!st.replace);
+  document.body.classList.toggle('full', st.layout === 'full');
   if (st.sys) renderSys(st.sys);
   const launcher = st.startButton !== 'windows';
   $('ico-grid').hidden = !launcher;
@@ -120,9 +121,10 @@ function renderSys(st) {
   let netTitle = 'Réseau';
   if (n) {
     if (n.type === 'none') { netKey = 'none'; netTitle = 'Hors ligne'; }
+    else if (n.type === 'unknown') { netKey = 'wifi'; netTitle = 'Connecté'; }
     else if (n.type === 'ethernet') { netKey = n.internet ? 'ethernet' : 'ethernetLimited'; netTitle = `Câble · ${n.name}`; }
     else { netKey = n.internet ? 'wifi' : 'wifiLimited'; netTitle = `Wi-Fi · ${n.name}`; }
-    if (n.type !== 'none' && !n.internet) netTitle += ' · pas d\'accès à Internet';
+    if (n.type !== 'none' && n.type !== 'unknown' && !n.internet) netTitle += ' · pas d\'accès à Internet';
   } else if (!navigator.onLine) { netKey = 'none'; netTitle = 'Hors ligne'; }
   $('net-icon').innerHTML = NET_ICONS[netKey];
 
@@ -181,3 +183,47 @@ if (navigator.getBattery) {
 window.addEventListener('online', () => renderSys());
 window.addEventListener('offline', () => renderSys());
 renderSys();
+
+// ================= Widget de gauche (mode pleine largeur) =================
+const WX = [
+  [[0], 'Ciel dégagé', '☀️', '🌙'], [[1], 'Plutôt dégagé', '🌤️', '🌙'], [[2], 'Partiellement nuageux', '⛅', '☁️'],
+  [[3], 'Couvert', '☁️', '☁️'], [[45, 48], 'Brouillard', '🌫️', '🌫️'], [[51, 53, 55, 56, 57], 'Bruine', '🌦️', '🌧️'],
+  [[61, 63, 65, 66, 67], 'Pluie', '🌧️', '🌧️'], [[71, 73, 75, 77, 85, 86], 'Neige', '❄️', '❄️'],
+  [[80, 81, 82], 'Averses', '🌦️', '🌧️'], [[95, 96, 99], 'Orage', '⛈️', '⛈️']
+];
+const RING_W = 2 * Math.PI * 16;
+const mmssW = (s) => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+let widgetKind = null;
+
+api.onDockWidget((w) => {
+  const el = $('wg');
+  widgetKind = w.kind;
+  el.className = 'wg ' + w.kind;
+  if (w.kind === 'music') {
+    el.classList.toggle('playing', !!w.playing);
+    el.classList.toggle('has-art', !!w.thumb);
+    if (w.thumb) $('wg-img').src = w.thumb; else $('wg-img').removeAttribute('src');
+    $('wg-ico').textContent = '♪';
+    $('wg-title').textContent = w.title || 'Sans titre';
+    $('wg-sub').textContent = w.artist || '';
+    el.title = w.playing ? 'Clic : pause' : 'Clic : lecture';
+  } else if (w.kind === 'timer') {
+    el.classList.toggle('break', w.phase === 'break');
+    el.classList.toggle('paused', !w.running);
+    $('wg-prog').style.strokeDashoffset = String(RING_W * (1 - w.remaining / Math.max(1, w.total)));
+    $('wg-title').textContent = mmssW(w.remaining);
+    $('wg-sub').textContent = (w.phase === 'break' ? 'Pause' : 'Concentration') + (w.running ? '' : ' · en pause');
+    el.title = 'Minuteur Focus · clic : pause / reprendre';
+  } else {
+    // Météo (quand rien ne joue)
+    const info = WX.find((x) => x[0].includes(w.code));
+    $('wg-ico').textContent = info ? (w.day === false ? info[3] : info[2]) : '🌡️';
+    $('wg-title').textContent = Number.isFinite(w.temp) ? `${w.temp}° · ${info ? info[1] : ''}` : 'Météo…';
+    $('wg-sub').textContent = w.place ? `${w.place}` + (Number.isFinite(w.feels) ? ` · ressenti ${w.feels}°` : '') : '';
+    el.title = 'Météo';
+  }
+});
+$('wg').addEventListener('click', () => {
+  if (widgetKind === 'music') api.sideCmd({ media: 'toggle' });
+  else if (widgetKind === 'timer') api.sideCmd({ timer: 'toggle' });
+});

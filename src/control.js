@@ -17,6 +17,8 @@ function render() {
   const tile = $('t-wifi');
   if (!n || n.type === 'none') {
     tile.classList.add('off'); $('w-ico').innerHTML = OFF; $('w-name').textContent = 'Hors ligne'; $('w-state').textContent = 'Clic : choisir un réseau';
+  } else if (n.type === 'unknown') {
+    tile.classList.remove('off'); $('w-ico').innerHTML = WIFI; $('w-name').textContent = 'Connecté'; $('w-state').textContent = 'Clic : choisir un réseau';
   } else {
     tile.classList.remove('off');
     $('w-ico').innerHTML = (n.type === 'ethernet' ? ETH : WIFI) + (n.internet ? '' : '<circle class="warn" cx="19.5" cy="18.5" r="3.5"/>');

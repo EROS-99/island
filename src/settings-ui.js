@@ -81,6 +81,8 @@ const SECTIONS = [
       { type: 'toggle', key: 'dock.enabled', label: 'Afficher le dock', desc: 'Remplace la barre des tâches : en verre, flottante et arrondie' }
     ], desc: 'Clic : ouvrir l\'appli, ou passer à sa fenêtre (re-clic = réduire). Clic droit : fenêtres, épingler, fermer. Glisse les icônes pour les réordonner, ou dépose un .exe / raccourci pour l\'ajouter.' },
     { title: 'Style', rows: [
+      { type: 'segment', key: 'dock.layout', label: 'Forme', desc: 'Pleine largeur : musique, minuteur ou météo à gauche, rien de vide',
+        options: [['full', 'Pleine largeur'], ['floating', 'Centré']] },
       { type: 'segment', key: 'dock.style', label: 'Effet', options: [['glass', 'Verre Island'], ['acrylic', 'Flou réel (Windows 11)']] },
       { type: 'segment', key: 'dock.size', label: 'Taille des icônes', options: [['small', 'Petite'], ['medium', 'Moyenne'], ['large', 'Grande']] },
       { type: 'segment', key: 'dock.maxApps', label: 'Applis visibles', desc: 'Au-delà, elles passent dans le bouton •••',
@@ -88,7 +90,7 @@ const SECTIONS = [
       { type: 'stepper', key: 'dock.margin', label: 'Écart avec le bas', min: 0, max: 40, step: 2, unit: 'px' },
       { type: 'segment', key: 'dock.startButton', label: 'Bouton de gauche', desc: 'Le clic droit ouvre toujours l\'autre',
         options: [['launcher', 'Lanceur Island'], ['windows', 'Menu Démarrer']] },
-      { type: 'toggle', key: 'dock.side', label: 'Îlot à côté du dock', desc: 'Musique en cours ou minuteur, à gauche du dock' },
+      { type: 'toggle', key: 'dock.side', label: 'Îlot à côté du dock', desc: 'Mode centré : musique ou minuteur, à gauche du dock', when: (S) => S['dock.layout'] === 'floating' },
       { type: 'toggle', key: 'dock.controlCenter', label: 'Centre de contrôle', desc: 'Clic sur Wi-Fi / son. Clic droit : réglages rapides de Windows' }
     ], when: (S) => S['dock.enabled'] },
     { title: 'Barre des tâches de Windows', rows: [

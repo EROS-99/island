@@ -390,6 +390,7 @@ function Remove-AppBar {
 function End-Peek {
   if (-not $script:peeking) { return }
   $script:peeking = $false
+  Write-Json @{ type = 'peek'; on = $false }
   if ($script:replace) { [IslandDock.Native]::ShowTray($false) }
   [IslandDock.Native]::TrayTransparent($false)
 }
@@ -416,13 +417,30 @@ $lastSig = ''
 $tick = 0
 try {
   while ($true) {
-    # --- Commandes du dock ---
-    if ($pending.IsCompleted) {
-      $line = $null
-      try { $line = $pending.Result } catch { }
-      if ($null -eq $line) { break }                       # Island s'est fermé
+    # --- Commandes du dock : on prend TOUTES celles qui attendent ---
+    $lines = New-Object System.Collections.Generic.List[string]
+    $closed = $false
+    while ($pending.IsCompleted) {
+      $l = $null
+      try { $l = $pending.Result } catch { }
+      if ($null -eq $l) { $closed = $true; break }           # Island s'est fermé
+      $lines.Add($l)
+      $pending = $stdin.ReadLineAsync()
+    }
+    if ($closed) { break }
+    # Curseurs (volume, luminosité) : seule la dernière valeur compte, les autres sont sautées
+    $lastLevel = @{}
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+      try {
+        $o = $lines[$i] | ConvertFrom-Json
+        if (($o.cmd -eq 'volume' -and $null -ne $o.level) -or $o.cmd -eq 'brightness') { $lastLevel[[string]$o.cmd] = $i }
+      } catch { }
+    }
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+      $line = $lines[$i]
       try {
         $c = $line | ConvertFrom-Json
+        if ($lastLevel.ContainsKey([string]$c.cmd) -and ($c.cmd -eq 'brightness' -or $null -ne $c.level) -and $lastLevel[[string]$c.cmd] -ne $i) { continue }
         switch ($c.cmd) {
           'activate' { [IslandDock.Native]::Activate([long]$c.hwnd) }
           'minimize' { [IslandDock.Native]::Minimize([long]$c.hwnd) }
@@ -440,12 +458,12 @@ try {
             } else { Restore-Taskbar }
           }
           'peek'     {
-            # Ouvre le panneau des icônes cachées : barre rendue invisible puis affichée,
-            # Windows + B (zone de notification), Entrée
+            # Ouvre le panneau des icônes cachées : le dock s'efface, la barre Windows s'affiche
+            # le temps du panneau, Windows + B (zone de notification), Entrée
             $peeking = $true
             $peekStart = Get-Date
+            Write-Json @{ type = 'peek'; on = $true }      # le dock s'efface pendant ce temps
             $peekUntil = (Get-Date).AddSeconds(30)
-            [IslandDock.Native]::TrayTransparent($true)
             [IslandDock.Native]::ShowTray($true)
             Start-Sleep -Milliseconds 200
             [IslandDock.Native]::Keys([byte[]]@(0x5B, 0x42))
@@ -502,9 +520,8 @@ try {
             } else { Remove-AppBar }
           }
         }
-        $lastSig = ''                                        # renvoyer la liste tout de suite
+        if ($c.cmd -in 'activate', 'minimize', 'close', 'replace', 'restore') { $lastSig = '' }   # renvoyer la liste des fenêtres
       } catch { Write-Json @{ type = 'error'; message = $_.Exception.Message } }
-      $pending = $stdin.ReadLineAsync()
     }
 
     # --- Icônes d'applis : une douzaine par tour, pour ne pas bloquer le reste ---
@@ -558,7 +575,8 @@ try {
       $tick = 0
       if ($ParentPid -and -not (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue)) { break }
     }
-    Start-Sleep -Milliseconds 300
+    # Attend la prochaine commande (réveil immédiat) ou 300 ms au plus
+    try { [void]$pending.Wait(300) } catch { Start-Sleep -Milliseconds 300 }
   }
 } finally {
   Restore-Taskbar   # quoi qu'il arrive, la barre Windows est remise comme avant
