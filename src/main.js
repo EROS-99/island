@@ -259,6 +259,14 @@ let pillWidth = 180;        // taille de la pilule fermée (envoyée par l'inter
 let pillHeight = 34;
 let capturing = false;
 let outSince = 0;
+let altDown = false;        // touche Alt enfoncée (via keys.ps1)
+let fgBrowser = false;      // l'appli au premier plan est un navigateur web
+const BROWSERS = /^(brave|chrome|chromium|msedge|firefox|opera|opera_gx|vivaldi|arc|librewolf|waterfox|floorp|zen|yandex|browser|thorium|iexplore)$/;
+let onPillSince = 0;
+let passSig = '';
+// Mode « navigateur » : dans un navigateur web, la pilule devient transparente au survol
+// (clic rapide = sur les onglets derrière) et ne s'ouvre qu'après 0,8 s. Ailleurs : normale.
+const DWELL_WEB = 800;
 
 function setCapture(on) {
   if (on === capturing || !win) return;
@@ -279,7 +287,26 @@ function watchCursor() {
     const onPill = c.y >= b.y && c.y <= b.y + (8 + pillHeight + 4) * z && c.x >= pl && c.x <= pl + pw;
     const inWin = c.x >= b.x && c.x <= b.x + b.width && c.y >= b.y && c.y <= b.y + b.height;
 
-    setCapture(rendererOpen || onPill);
+    // Cliquer derrière la pilule :
+    // - dwell  : la pilule ne prend la souris qu'après un court arrêt dessus (clic rapide = derrière)
+    // - alt    : comme avant, sauf Alt maintenu
+    // - always : jamais, sauf Alt maintenu (Alt + survol = ouvrir)
+    // Dans tous les modes (sauf « jamais »), Alt maintenu = transparente et traversable.
+    const now = Date.now();
+    if (onPill) { if (!onPillSince) onPillSince = now; } else onPillSince = 0;
+    const mode = settings.get('island.passThrough');
+    let blocked = false, ghost = false;
+    if (mode === 'always') { blocked = !altDown; ghost = onPill && !altDown && !rendererOpen; }
+    else if (mode !== 'off') {
+      const waiting = mode === 'dwell' && fgBrowser && !rendererOpen && now - onPillSince < DWELL_WEB;
+      blocked = altDown || waiting;
+      ghost = (altDown && (onPill || rendererOpen)) || (waiting && onPill);
+    }
+    if (altDown && rendererOpen && mode !== 'off' && mode !== 'always') win.webContents.send('island:force-close');
+    const sig = `${blocked}|${ghost}|${onPill}`;
+    if (sig !== passSig) { passSig = sig; win.webContents.send('island:pass', { blocked, ghost, over: onPill }); }
+
+    setCapture(!blocked && (rendererOpen || onPill));
 
     // Sécurité : si la souris est partie mais que la pilule est restée ouverte, on la ferme
     if (rendererOpen && !inWin) {
@@ -289,7 +316,7 @@ function watchCursor() {
         win.webContents.send('island:force-close');
       }
     } else outSince = 0;
-  }, 80);
+  }, 50);
 }
 
 ipcMain.on('island:hover', (_e, isOpen) => {
@@ -516,7 +543,9 @@ if (!app.requestSingleInstanceLock()) {
 
     // Verr. Maj + signal de copie (Windows)
     keys = new KeyWatcher((ev) => {
-      if (ev.type === 'caps') sendActivity({ source: 'keys', type: 'caps', on: ev.on });
+      if (ev.type === 'alt') altDown = !!ev.down;
+      else if (ev.type === 'fg') fgBrowser = BROWSERS.test(ev.app || '');
+      else if (ev.type === 'caps') sendActivity({ source: 'keys', type: 'caps', on: ev.on });
       else if (ev.type === 'clip') clips.copiedSignal();
     }, log);
     keys.start();

@@ -13,7 +13,9 @@ let S = api.getSettings();
 // ================= Survol : ouvrir / fermer =================
 let closeTimer = null;
 
+let passBlocked = false;   // la pilule laisse passer les clics (voir « Cliquer derrière la pilule »)
 function openIsland() {
+  if (passBlocked) return;
   clearTimeout(closeTimer);
   api.setHover(true);
   pill.classList.add('open');
@@ -31,6 +33,12 @@ function closeIsland() {
 pill.addEventListener('mouseenter', openIsland);
 pill.addEventListener('mouseleave', () => { closeTimer = setTimeout(closeIsland, 350); });
 api.onForceClose(closeIsland);
+api.onPass((st) => {
+  passBlocked = st.blocked;
+  pill.classList.toggle('ghost', !!st.ghost);
+  // Fin de l'attente (ou Alt en mode « toujours ») avec la souris dessus : on ouvre
+  if (!st.blocked && st.over && !pill.classList.contains('open')) openIsland();
+});
 
 // Informe le processus principal de la taille réelle de la pilule
 let lastSize = '';
@@ -350,6 +358,7 @@ function showAlert(icon, text, tab, kind, opts = {}) {
 
 // Si on survole pendant une alerte, on ouvre directement le bon onglet
 pill.addEventListener('mouseenter', () => {
+  if (passBlocked) return;
   if (alertTab) {
     showTab(alertTab);
     alertTab = null;

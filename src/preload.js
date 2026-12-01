@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('islandApi', {
   setHover: (isOpen) => ipcRenderer.send('island:hover', isOpen),
   setWidth: (w, h) => ipcRenderer.send('island:width', w, h),
   onForceClose: (cb) => ipcRenderer.on('island:force-close', () => cb()),
+  onPass: (cb) => ipcRenderer.on('island:pass', (_e, st) => cb(st)),
 
   // Musique
   onMedia: (cb) => ipcRenderer.on('media:update', (_e, state) => cb(state)),

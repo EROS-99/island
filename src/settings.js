@@ -7,6 +7,7 @@ const path = require('path');
 const DEFAULTS = {
   // Pilule active ou non
   'island.enabled': true,
+  'island.passThrough': 'dwell',     // dwell (s'ouvre après un court arrêt) | alt | always (Alt pour ouvrir) | off
 
   // Apparence
   'appearance.position': 'center',   // center | left | right
@@ -134,6 +135,7 @@ const ENUMS = {
   'dock.size': ['small', 'medium', 'large'],
   'dock.startButton': ['launcher', 'windows'],
   'dock.layout': ['full', 'floating'],
+  'island.passThrough': ['dwell', 'alt', 'always', 'off'],
   'cursor.theme': ['blob', 'ghost', 'cat', 'neon', 'candy', 'flame', 'shadow', 'rolled', 'custom'],
   'cursor.size': [32, 48, 64, 96, 128]
 };

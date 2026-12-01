@@ -582,3 +582,6 @@ body.pos-right .island { left: auto; right: 8px; transform: none; }
   transition-duration: .12s;
 }
 .island.alerting .c-activity { opacity: 0 !important; }
+
+/* Clic à travers la pilule : presque invisible, les clics passent derrière */
+.island.ghost { opacity: .18 !important; transition: opacity .12s; }
