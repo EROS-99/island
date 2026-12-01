@@ -326,6 +326,67 @@ namespace IslandDock {
       SHAppBarMessage(10, ref d);              // ABM_SETSTATE
     }
   }
+
+  // ---------- Touche Windows : ouvre le menu Démarrer d'Island ----------
+  // Un « crochet » clavier repère la touche Windows pressée SEULE. Les raccourcis (Windows + E,
+  // Windows + D…) passent normalement. Pour que Windows n'ouvre pas son propre menu, on glisse
+  // une touche neutre (0xE8, sans effet) juste avant le relâchement, comme le font les outils connus.
+  public static class WinKey {
+    delegate IntPtr HookProc(int code, IntPtr wp, IntPtr lp);
+    [StructLayout(LayoutKind.Sequential)] struct KBD { public uint vk, scan, flags, time; public IntPtr extra; }
+    [StructLayout(LayoutKind.Sequential)] struct MSG { public IntPtr h; public uint msg; public IntPtr w, l; public uint time; public int x, y; }
+    [DllImport("user32.dll")] static extern IntPtr SetWindowsHookEx(int id, HookProc fn, IntPtr mod, uint tid);
+    [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr h);
+    [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr h, int c, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern int GetMessage(out MSG m, IntPtr h, uint a, uint b);
+    [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandle(string n);
+    [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+
+    static HookProc proc = Hook;          // gardé en mémoire (sinon le crochet disparaît)
+    static System.Threading.Thread thread;
+    public static volatile bool Enabled = false;
+    static bool winDown, other;
+
+    public static void Start() {
+      if (thread != null) return;
+      thread = new System.Threading.Thread(() => {
+        IntPtr h = SetWindowsHookEx(13, proc, GetModuleHandle(null), 0);   // WH_KEYBOARD_LL
+        if (h == IntPtr.Zero) { Console.Error.WriteLine("touche Windows : crochet refusé"); return; }
+        MSG m;
+        while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0) { }
+        UnhookWindowsHookEx(h);
+      });
+      thread.IsBackground = true;
+      thread.Start();
+    }
+
+    static IntPtr Hook(int code, IntPtr wp, IntPtr lp) {
+      if (code >= 0 && Enabled) {
+        var k = (KBD)Marshal.PtrToStructure(lp, typeof(KBD));
+        bool injected = (k.flags & 0x10) != 0;
+        int msg = wp.ToInt32();
+        bool down = msg == 0x100 || msg == 0x104, up = msg == 0x101 || msg == 0x105;
+        if (!injected) {
+          if (k.vk == 0x5B || k.vk == 0x5C) {
+            if (down) { if (!winDown) { winDown = true; other = false; } }
+            else if (up && winDown) {
+              winDown = false;
+              if (!other) {
+                keybd_event(0xE8, 0, 0, UIntPtr.Zero);              // touche neutre
+                keybd_event(0xE8, 0, 2, UIntPtr.Zero);
+                keybd_event((byte)k.vk, 0, 3, UIntPtr.Zero);         // relâchement de Windows
+                System.Threading.ThreadPool.QueueUserWorkItem(_ => {
+                  try { lock (Console.Out) { Console.Out.WriteLine("{\"type\":\"winkey\"}"); Console.Out.Flush(); } } catch { }
+                });
+                return new IntPtr(1);
+              }
+            }
+          } else if (down && winDown) other = true;
+        }
+      }
+      return CallNextHookEx(IntPtr.Zero, code, wp, lp);
+    }
+  }
 }
 '@
 
@@ -373,6 +434,30 @@ function Set-Bluetooth([bool]$on) {
 function Write-Json($obj) {
   [Console]::Out.WriteLine(($obj | ConvertTo-Json -Compress -Depth 4))
   [Console]::Out.Flush()
+}
+
+# ---------- Recherche de fichiers (index de recherche de Windows) ----------
+function Search-Files([string]$q) {
+  $out = New-Object System.Collections.ArrayList
+  if (-not $q -or $q.Length -lt 2) { return ,$out }
+  $con = $null
+  try {
+    $safe = $q.Replace("'", "''").Replace('[', '[[]').Replace('%', '[%]').Replace('_', '[_]')
+    $scope = ('file:' + $env:USERPROFILE).Replace('\', '/')
+    $sql = "SELECT TOP 12 System.FileName, System.ItemPathDisplay, System.ItemType FROM SystemIndex " +
+           "WHERE SCOPE='$scope' AND System.FileName LIKE '%$safe%' AND NOT System.ItemPathDisplay LIKE '%\AppData\%' " +
+           "ORDER BY System.DateModified DESC"
+    $con = New-Object System.Data.OleDb.OleDbConnection "Provider=Search.CollatorDSO;Extended Properties='Application=Windows';"
+    $con.Open()
+    $cmd = $con.CreateCommand(); $cmd.CommandText = $sql; $cmd.CommandTimeout = 4
+    $r = $cmd.ExecuteReader()
+    while ($r.Read()) {
+      [void]$out.Add(@{ name = [string]$r[0]; path = [string]$r[1]; folder = ([string]$r[2] -eq 'Directory') })
+    }
+    $r.Close()
+  } catch { Write-Json @{ type = 'error'; message = "recherche : $($_.Exception.Message)" } }
+  finally { if ($con) { try { $con.Close() } catch { } } }
+  return ,$out
 }
 
 # État d'origine de la barre Windows, pour la remettre comme avant en quittant
@@ -495,6 +580,12 @@ try {
             } catch { Write-Json @{ type = 'error'; message = "applis : $($_.Exception.Message)" } }
             Write-Json @{ type = 'apps'; list = $list }
           }
+          'winkey'   {
+            # Touche Windows seule -> menu Island (ou menu de Windows si désactivé)
+            if ($c.on) { [IslandDock.WinKey]::Start() }
+            [IslandDock.WinKey]::Enabled = [bool]$c.on
+          }
+          'search'   { Write-Json @{ type = 'search'; q = [string]$c.q; list = @(Search-Files ([string]$c.q)) } }
           'appicons' { foreach ($id in @($c.ids)) { if ($id) { $iconQueue.Enqueue([string]$id) } } }
           'volume'   {
             if ($c.mute) { [IslandDock.Audio]::ToggleMute() }
@@ -510,6 +601,7 @@ try {
               'sleep'    { [IslandDock.Native]::Sleep() }
               'restart'  { Start-Process shutdown.exe -ArgumentList '/r', '/t', '0' }
               'shutdown' { Start-Process shutdown.exe -ArgumentList '/s', '/t', '0' }
+              'signout'  { Start-Process shutdown.exe -ArgumentList '/l' }
             }
           }
           'appbar'   {

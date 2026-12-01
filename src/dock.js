@@ -20,7 +20,7 @@ let log = console.log;
 let win = null;
 let overflowWin = null;     // panneau des applis en trop (bouton ⋯)
 let sideWin = null;         // îlot à gauche du dock (musique, minuteur)
-let launcherWin = null;     // lanceur d'applis (bouton grille)
+let launcherWin = null;     // menu Démarrer Island (bouton grille, touche Windows)
 let ccWin = null;           // centre de contrôle (Wi-Fi / son)
 const cc = { brightness: -1, bt: 'none' };
 let apps = null;            // [{ name, id }] applis du menu Démarrer
@@ -343,6 +343,7 @@ function onBridgeEvent(ev) {
       log('[dock] actif · barre Windows', ev.autohide ? 'déjà masquée automatiquement' : 'visible', '· batterie :', ev.battery ? 'oui' : 'non');
       sys.battery = !!ev.battery;
       if (settings.get('dock.replace')) send({ cmd: 'replace', on: true });
+      send({ cmd: 'winkey', on: !!settings.get('dock.winKey') });
       reservedFor = '';
       if (lastDockHeight) setTimeout(() => reserveSpace(lastDockHeight), 500);
       shellIcons.clear();
@@ -359,7 +360,12 @@ function onBridgeEvent(ev) {
       const pinned = pins.filter((p) => p.appId).map((p) => p.appId);
       missing.sort((a, b) => pinned.includes(b) - pinned.includes(a));
       if (missing.length) send({ cmd: 'appicons', ids: missing });
+      seedStartPins();
       sendLauncher();
+    } else if (ev.type === 'winkey') {
+      if (settings.get('dock.winKey')) openLauncher(true);
+    } else if (ev.type === 'search') {
+      onSearchResults(ev).catch(() => { });
     } else if (ev.type === 'appicon') {
       if (ev.png) {
         appIcons.set(ev.id, 'data:image/png;base64,' + ev.png);
@@ -445,25 +451,166 @@ function exeOfApp(id) {
   return /^[a-z]:\\/i.test(id) ? id : '';
 }
 
+// ---------- Menu Démarrer Island ----------
+// Épinglé (à part du dock), toutes les applis, recommandations (fichiers récents),
+// recherche (applis, paramètres, fichiers de l'index Windows, web), compte et alimentation.
+const startPinsFile = () => path.join(app.getPath('userData'), 'start-pins.json');
+let startPins = null;          // [appId] ; null = pas encore créé (rempli au premier chargement des applis)
+let recent = [];               // [{ path, name, time, icon }]
+let recentAt = 0;
+let user = null;               // { name, picture }
+let lastSearch = { q: '', items: [] };
+const fileIcons = new Map();   // icônes de fichiers (par extension, ou par fichier pour .exe / .ico)
+
+function loadStartPins() { try { startPins = JSON.parse(fs.readFileSync(startPinsFile(), 'utf8')); } catch { startPins = null; } }
+function saveStartPins() { try { fs.writeFileSync(startPinsFile(), JSON.stringify(startPins || [], null, 2)); } catch { } }
+// Première fois : quelques applis courantes + celles déjà épinglées au dock
+function seedStartPins() {
+  if (startPins || !apps || !apps.length) return;
+  const want = [/MSEdge/i, /immersivecontrolpanel/i, /Microsoft\.Windows\.Explorer/i, /WhatsApp/i, /ZuneMusic|MediaPlayer/i,
+    /Claude/i, /WindowsStore/i, /Microsoft\.Windows\.Photos/i, /WindowsCalculator/i, /WindowsNotepad/i, /Microsoft\.Paint/i,
+    /WindowsTerminal/i, /OUTLOOK|WINWORD|EXCEL|POWERPNT/i];
+  const ids = [];
+  for (const re of want) { const a = apps.find((x) => re.test(x.id)); if (a && !ids.includes(a.id)) ids.push(a.id); }
+  for (const p of pins) if (p.appId && apps.some((a) => a.id === p.appId) && !ids.includes(p.appId)) ids.push(p.appId);
+  startPins = ids.slice(0, 18);
+  saveStartPins();
+}
+
+// Paramètres Windows proposés dans la recherche (mots-clés sans accents)
+const SETTINGS_LIST = [
+  ['Wi-Fi', 'ms-settings:network-wifi', 'wifi reseau internet sans fil'],
+  ['Bluetooth et appareils', 'ms-settings:bluetooth', 'bluetooth ecouteurs casque souris clavier appareils'],
+  ['Son', 'ms-settings:sound', 'son volume audio haut-parleur micro'],
+  ['Affichage', 'ms-settings:display', 'ecran affichage luminosite resolution echelle'],
+  ['Arrière-plan', 'ms-settings:personalization-background', 'fond ecran arriere-plan wallpaper'],
+  ['Couleurs et mode sombre', 'ms-settings:colors', 'couleur mode sombre clair theme'],
+  ['Thèmes', 'ms-settings:themes', 'theme curseur icones'],
+  ['Windows Update', 'ms-settings:windowsupdate', 'mise a jour update windows'],
+  ['Applications installées', 'ms-settings:appsfeatures', 'applications desinstaller programmes installees'],
+  ['Applications par défaut', 'ms-settings:defaultapps', 'par defaut navigateur ouvrir avec'],
+  ['Applications au démarrage', 'ms-settings:startupapps', 'demarrage lancement automatique'],
+  ['Alimentation et batterie', 'ms-settings:powersleep', 'batterie alimentation veille economie energie'],
+  ['Stockage', 'ms-settings:storagesense', 'stockage disque espace nettoyage'],
+  ['Notifications', 'ms-settings:notifications', 'notifications ne pas deranger concentration'],
+  ['Date et heure', 'ms-settings:dateandtime', 'date heure fuseau horaire'],
+  ['Langue et région', 'ms-settings:regionlanguage', 'langue region clavier francais'],
+  ['Saisie et clavier', 'ms-settings:typing', 'clavier saisie correction'],
+  ['Souris', 'ms-settings:mousetouchpad', 'souris pointeur'],
+  ['Pavé tactile', 'ms-settings:devices-touchpad', 'pave tactile touchpad'],
+  ['Imprimantes et scanners', 'ms-settings:printers', 'imprimante scanner'],
+  ['Vos informations', 'ms-settings:yourinfo', 'compte photo profil utilisateur'],
+  ['Options de connexion', 'ms-settings:signinoptions', 'mot de passe code pin connexion empreinte'],
+  ['Confidentialité et sécurité', 'ms-settings:privacy', 'confidentialite autorisations camera micro localisation'],
+  ['Sécurité Windows', 'windowsdefender:', 'antivirus securite defender pare-feu'],
+  ['VPN', 'ms-settings:network-vpn', 'vpn'],
+  ['Point d\'accès mobile', 'ms-settings:network-mobilehotspot', 'point acces partage connexion hotspot'],
+  ['Mode avion', 'ms-settings:network-airplanemode', 'avion'],
+  ['Ethernet', 'ms-settings:network-ethernet', 'ethernet cable reseau'],
+  ['Proxy', 'ms-settings:network-proxy', 'proxy'],
+  ['Accessibilité', 'ms-settings:easeofaccess', 'accessibilite loupe narrateur taille texte'],
+  ['Espace développeurs', 'ms-settings:developers', 'developpeur mode developpeur'],
+  ['Informations système', 'ms-settings:about', 'a propos systeme pc nom processeur ram'],
+  ['Paramètres', 'ms-settings:', 'parametres reglages settings']
+].map(([name, uri, kw], i) => ({ id: 's' + i, name, uri, kw }));
+
+// Icône d'un fichier (par extension, sauf .exe/.ico qui ont chacun la leur)
+async function fileIcon(p, folder) {
+  const ext = folder ? '<dossier>' : (path.extname(p).toLowerCase() || '<sans>');
+  const key = /^\.(exe|ico|lnk|url|appref-ms)$/.test(ext) ? p : ext;
+  if (fileIcons.has(key)) return fileIcons.get(key);
+  let url = null;
+  try { const img = await app.getFileIcon(p, { size: 'normal' }); if (!img.isEmpty()) url = img.toDataURL(); } catch { }
+  fileIcons.set(key, url);
+  return url;
+}
+
+// Fichiers récents de Windows (dossier « Récent »)
+async function loadRecent() {
+  if (process.platform !== 'win32' || Date.now() - recentAt < 15000) return;
+  recentAt = Date.now();
+  const dir = path.join(process.env.APPDATA || '', 'Microsoft', 'Windows', 'Recent');
+  let list = [];
+  try {
+    list = fs.readdirSync(dir).filter((f) => /\.lnk$/i.test(f)).map((f) => {
+      try { return { f: path.join(dir, f), t: fs.statSync(path.join(dir, f)).mtimeMs }; } catch { return null; }
+    }).filter(Boolean).sort((a, b) => b.t - a.t).slice(0, 60);
+  } catch { }
+  const out = [];
+  const seen = new Set();
+  for (const { f, t } of list) {
+    if (out.length >= 24) break;
+    let target = '';
+    try { target = shell.readShortcutLink(f).target; } catch { }
+    if (!target || seen.has(target.toLowerCase())) continue;
+    let st;
+    try { st = fs.statSync(target); } catch { continue; }
+    if (!st.isFile()) continue;
+    seen.add(target.toLowerCase());
+    out.push({ path: target, name: path.basename(target), time: t, icon: await fileIcon(target) });
+  }
+  recent = out;
+}
+
+// Nom et photo du compte Windows (lus une fois)
+function loadUser() {
+  if (user || process.platform !== 'win32') { if (!user) user = { name: require('os').userInfo().username, picture: null }; return; }
+  user = { name: process.env.USERNAME || require('os').userInfo().username, picture: null };
+  const ps = `
+$ErrorActionPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
+$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$name = (Get-CimInstance Win32_UserAccount -Filter "SID='$sid'").FullName
+if (-not $name) { try { Add-Type -AssemblyName System.DirectoryServices.AccountManagement; $name = [System.DirectoryServices.AccountManagement.UserPrincipal]::Current.DisplayName } catch { } }
+$pic = ''
+$key = "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\AccountPicture\\Users\\$sid"
+foreach ($k in 'Image192', 'Image240', 'Image448', 'Image96') { $p = (Get-ItemProperty $key).$k; if ($p -and (Test-Path $p)) { $pic = $p; break } }
+@{ name = [string]$name; picture = [string]$pic } | ConvertTo-Json -Compress`;
+  let out = '';
+  try {
+    const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand',
+      Buffer.from(ps, 'utf16le').toString('base64')], { windowsHide: true });
+    const kill = setTimeout(() => { try { p.kill(); } catch { } }, 15000);
+    p.stdout.on('data', (d) => { out += d; });
+    p.on('exit', () => {
+      clearTimeout(kill);
+      try {
+        const r = JSON.parse(out.trim().split(/\r?\n/).pop());
+        if (r.name) user.name = r.name;
+        if (r.picture) { const img = nativeImage.createFromPath(r.picture); if (!img.isEmpty()) user.picture = img.resize({ width: 72, height: 72, quality: 'best' }).toDataURL(); }
+        log('[menu] compte :', user.name, user.picture ? '(avec photo)' : '(sans photo)');
+        sendLauncher();
+      } catch { }
+    });
+  } catch { }
+}
+
 function launcherData() {
+  const pinnedDock = new Set(pins.filter((p) => p.appId).map((p) => p.appId));
   return {
-    apps: (apps || []).map((a) => ({ ...a, icon: appIcons.get(a.id) || null, pinned: pins.some((p) => p.appId === a.id) })),
-    loading: !apps,
-    size: settings.get('dock.size')
+    apps: (apps || []).map((a) => ({ ...a, icon: appIcons.get(a.id) || null, pinned: pinnedDock.has(a.id) })),
+    startPins: startPins || [],
+    recent,
+    user,
+    settings: SETTINGS_LIST.map(({ id, name, kw }) => ({ id, name, kw })),
+    loading: !apps
   };
 }
 function sendLauncher() {
   if (launcherWin && !launcherWin.isDestroyed()) launcherWin.webContents.send('launcher:data', launcherData());
 }
 
-function openLauncher() {
+function openLauncher(fromKey) {
   if (launcherWin) { closeLauncher(); return; }
   if (!win) return;
   closeOverflow();
-  const W = 540, H = 520;
+  closeCC();
   const db = win.getBounds();
-  const wa = screen.getPrimaryDisplay().bounds;
-  const x = Math.round(Math.min(Math.max(db.x, wa.x + 8), wa.x + wa.width - W - 8));
+  const disp = screen.getDisplayMatching(db);
+  const area = disp.bounds;
+  const W = 640;
+  const H = Math.max(420, Math.min(720, db.y - area.y - 24));
+  const x = Math.round(area.x + (area.width - W) / 2);
   launcherWin = new BrowserWindow({
     x, y: db.y - H - 10, width: W, height: H,
     frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false,
@@ -477,26 +624,33 @@ function openLauncher() {
     sendLauncher();
     launcherWin.show();
     launcherWin.focus();
+    // Ouvert au clavier : Windows peut refuser de lui donner la main, on la force
+    if (fromKey) send({ cmd: 'activate', hwnd: hwndOf(launcherWin) });
   });
-  launcherWin.on('blur', closeLauncher);
+  let openedAt = Date.now();
+  launcherWin.on('blur', () => { if (Date.now() - openedAt > 300) closeLauncher(); });
   launcherWin.on('closed', () => { launcherWin = null; });
-  // Liste rafraîchie à chaque ouverture (nouvelles applis installées)
+  // Listes rafraîchies à chaque ouverture (nouvelles applis, nouveaux fichiers)
   send({ cmd: 'apps' });
+  loadUser();
+  loadRecent().then(sendLauncher).catch(() => { });
 }
 function closeLauncher() {
   if (launcherWin && !launcherWin.isDestroyed()) launcherWin.close();
   launcherWin = null;
 }
 
+const findApp = (id) => (apps || []).find((x) => x.id === id);
 ipcMain.on('launcher:open', (e, id) => {
-  const a = (apps || []).find((x) => x.id === id);
+  const a = findApp(id);
   if (!a) return;
-  log('[dock] lancement :', a.name);
+  log('[menu] lancement :', a.name);
   launchShell('shell:AppsFolder\\' + a.id);
   closeLauncher();
 });
+// Épingler / retirer du dock
 ipcMain.on('launcher:pin', (_e, id) => {
-  const a = (apps || []).find((x) => x.id === id);
+  const a = findApp(id);
   if (!a) return;
   if (pins.some((p) => p.appId === a.id)) pins = pins.filter((p) => p.appId !== a.id);
   else pins.push({ id: Date.now() + Math.random(), name: a.name, appId: a.id, path: 'shell:AppsFolder\\' + a.id, exe: exeOfApp(a.id), icon: '' });
@@ -504,7 +658,68 @@ ipcMain.on('launcher:pin', (_e, id) => {
   push();
   sendLauncher();
 });
+// Épingler / retirer du menu Démarrer, ou mettre en premier
+ipcMain.on('launcher:startPin', (_e, id, how) => {
+  if (!findApp(id)) return;
+  startPins = (startPins || []).filter((x) => x !== id);
+  if (how === 'first') startPins.unshift(id);
+  else if (how === 'add') startPins.push(id);
+  saveStartPins();
+  sendLauncher();
+});
+ipcMain.on('launcher:reorder', (_e, ids) => {
+  if (!Array.isArray(ids)) return;
+  const keep = ids.filter((id) => (startPins || []).includes(id));
+  startPins = [...keep, ...(startPins || []).filter((id) => !keep.includes(id))];
+  saveStartPins();
+});
+// Fichiers : seulement ceux qu'on a proposés (récents, résultats de recherche, dossiers perso)
+const FOLDERS = { documents: 'documents', downloads: 'downloads', pictures: 'pictures', music: 'music', videos: 'videos' };
+function knownPath(p) {
+  return recent.some((r) => r.path === p) || lastSearch.items.some((r) => r.path === p);
+}
+ipcMain.on('launcher:file', (_e, p, how) => {
+  if (!knownPath(p)) return;
+  if (how === 'folder') shell.showItemInFolder(p);
+  else shell.openPath(p).then((err) => { if (err) log('[menu] impossible d\'ouvrir', p, ':', err); });
+  closeLauncher();
+});
+ipcMain.on('launcher:folder', (_e, which) => {
+  if (which === 'explorer') launchShell('shell:MyComputerFolder');
+  else if (FOLDERS[which]) shell.openPath(app.getPath(FOLDERS[which]));
+  closeLauncher();
+});
+ipcMain.on('launcher:setting', (_e, id) => {
+  const s = SETTINGS_LIST.find((x) => x.id === id);
+  if (s) shell.openExternal(s.uri);
+  closeLauncher();
+});
+ipcMain.on('launcher:web', (_e, q) => {
+  if (typeof q === 'string' && q.trim()) shell.openExternal('https://www.google.com/search?q=' + encodeURIComponent(q.trim()));
+  closeLauncher();
+});
+ipcMain.on('launcher:search', (_e, q) => {
+  q = String(q || '').slice(0, 120);
+  if (q.trim().length < 2) { lastSearch = { q, items: [] }; return; }
+  send({ cmd: 'search', q: q.trim() });
+});
+ipcMain.on('launcher:power', (_e, action) => {
+  if (action === 'account') { shell.openExternal('ms-settings:yourinfo'); closeLauncher(); return; }
+  if (!['lock', 'sleep', 'restart', 'shutdown', 'signout'].includes(action)) return;
+  log('[menu] action :', action);
+  closeLauncher();
+  setTimeout(() => send({ cmd: 'power', action }), 300);
+});
 ipcMain.on('launcher:close', closeLauncher);
+async function onSearchResults(ev) {
+  const items = [];
+  for (const r of asList(ev.list)) {
+    if (!r || !r.path) continue;
+    items.push({ name: r.name || path.basename(r.path), path: r.path, folder: !!r.folder, icon: await fileIcon(r.path, r.folder) });
+  }
+  lastSearch = { q: ev.q, items };
+  if (launcherWin && !launcherWin.isDestroyed()) launcherWin.webContents.send('launcher:results', lastSearch);
+}
 
 // ---------- Centre de contrôle ----------
 function ccData() {
@@ -684,6 +899,8 @@ function init(s, logger) {
   log = logger;
   loadPins();
   loadAppCache();
+  loadStartPins();
+  seedStartPins();
   refreshWeather();
   if (settings.get('dock.enabled')) enable();
 
@@ -701,6 +918,7 @@ function init(s, logger) {
     if (key === 'dock.layout') { lastBounds = ''; lastWidth = 0; push(); updateSide(); }
     if (key === 'weather.place') refreshWeather();
     if (key === 'dock.startButton') push();
+    if (key === 'dock.winKey') send({ cmd: 'winkey', on: !!value });
     if (key === 'dock.reserve') { reservedFor = ''; reserveSpace(lastDockHeight); }
     if (key === 'dock.replace') {
       send({ cmd: 'replace', on: value });

@@ -14,7 +14,7 @@ function render(st) {
   const launcher = st.startButton !== 'windows';
   $('ico-grid').hidden = !launcher;
   $('ico-win').hidden = launcher;
-  $('start').title = launcher ? 'Applis (clic droit : menu Démarrer de Windows)' : 'Démarrer (clic droit : applis Island)';
+  $('start').title = launcher ? 'Démarrer (clic droit : menu de Windows)' : 'Démarrer (clic droit : menu Island)';
 
   // Comme Windows : un nombre de places, le reste derrière le bouton ⋯
   let visible = st.items;

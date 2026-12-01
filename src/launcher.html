@@ -4,17 +4,58 @@
   <meta charset="UTF-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
   <link rel="stylesheet" href="launcher.css">
-  <title>Lanceur Island</title>
+  <title>Démarrer</title>
 </head>
 <body>
-  <div class="launcher">
+  <div class="menu">
     <label class="search">
       <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input id="q" placeholder="Rechercher une appli" autocomplete="off" spellcheck="false">
+      <input id="q" placeholder="Rechercher des applis, des paramètres et des documents" autocomplete="off" spellcheck="false">
     </label>
-    <div id="grid" class="grid"></div>
-    <p id="empty" class="empty" hidden></p>
-    <div class="foot">Entrée : ouvrir · ↑↓←→ : choisir · 📌 : épingler au dock · Échap : fermer</div>
+
+    <!-- Accueil : Épinglé + Recommandations -->
+    <section id="v-home" class="view">
+      <div class="head"><h2>Épinglé</h2><button class="chip" id="to-all">Toutes les applis <i>›</i></button></div>
+      <div id="pins-wrap" class="pins-wrap"><div id="pins" class="pins"></div></div>
+      <div id="dots" class="dots"></div>
+      <div class="head"><h2>Recommandations</h2><button class="chip" id="to-more">Plus <i>›</i></button></div>
+      <div id="recs" class="recs"></div>
+    </section>
+
+    <!-- Toutes les applis, par ordre alphabétique -->
+    <section id="v-all" class="view" hidden>
+      <div class="head"><h2>Toutes les applis</h2><button class="chip" data-back><i>‹</i> Retour</button></div>
+      <div id="all" class="list scroll"></div>
+      <div id="letters" class="letters" hidden></div>
+    </section>
+
+    <!-- Tous les fichiers récents -->
+    <section id="v-more" class="view" hidden>
+      <div class="head"><h2>Recommandations</h2><button class="chip" data-back><i>‹</i> Retour</button></div>
+      <div id="more" class="recs scroll"></div>
+    </section>
+
+    <!-- Résultats de recherche -->
+    <section id="v-search" class="view" hidden>
+      <div id="results" class="results scroll"></div>
+    </section>
+
+    <footer class="foot">
+      <button id="me" class="me" title="Compte">
+        <span class="avatar"><img id="me-pic" alt="" hidden><b id="me-letter"></b></span>
+        <span id="me-name"></span>
+      </button>
+      <div class="fbtns">
+        <button data-folder="documents" title="Documents"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></svg></button>
+        <button data-folder="downloads" title="Téléchargements"><svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg></button>
+        <button data-folder="pictures" title="Images"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m5 17 5-5 4 4 2-2 3 3"/></svg></button>
+        <button data-folder="explorer" title="Explorateur de fichiers"><svg viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3z"/></svg></button>
+        <button id="set-btn" title="Paramètres"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg></button>
+        <button id="power" title="Alimentation"><svg viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M6.3 7.3a8 8 0 1 0 11.4 0"/></svg></button>
+      </div>
+    </footer>
+
+    <div id="pop" class="pop" hidden></div>
   </div>
   <script src="launcher.js"></script>
 </body>

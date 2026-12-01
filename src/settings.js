@@ -40,7 +40,8 @@ const DEFAULTS = {
   'dock.layout': 'full',             // full (pleine largeur, rien de vide) | floating (centré)
   'dock.side': true,                 // îlot à gauche du dock (musique, minuteur)
   'dock.controlCenter': true,        // clic sur Wi-Fi / son : centre de contrôle Island
-  'dock.startButton': 'launcher',    // launcher (lanceur Island) | windows (menu Démarrer)
+  'dock.startButton': 'launcher',    // launcher (menu Démarrer Island) | windows (menu Démarrer de Windows)
+  'dock.winKey': true,               // la touche Windows seule ouvre le menu Island
 
   // Textes copiés
   'clip.enabled': true,
