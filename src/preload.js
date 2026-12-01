@@ -69,6 +69,10 @@ contextBridge.exposeInMainWorld('islandApi', {
   onCC: (cb) => ipcRenderer.on('cc:data', (_e, d) => cb(d)),
   ccAction: (a) => ipcRenderer.send('cc:action', a),
 
+  // Curseurs
+  cursorPickImage: () => ipcRenderer.invoke('cursor:pickImage'),
+  cursorImage: () => ipcRenderer.invoke('cursor:image'),
+
   // Lanceur d'applis
   onLauncher: (cb) => ipcRenderer.on('launcher:data', (_e, d) => cb(d)),
   launcherOpen: (id) => ipcRenderer.send('launcher:open', id),

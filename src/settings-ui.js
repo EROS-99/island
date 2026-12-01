@@ -20,6 +20,7 @@ const ICON = {
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/>',
   bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
   dock: '<rect x="2" y="15" width="20" height="6" rx="3"/><path d="M6 11V7M10 11V4M14 11V6M18 11V8"/>',
+  cursor: '<path d="M5 3v16l4.5-4 3 6.5 2.6-1.2-3-6.3H18z"/>',
   brush: '<path d="M18.4 2.6a2 2 0 0 1 2.9 2.9L11 15.8 8.2 13z"/><path d="M7 14.5c-2 0-3.5 1.6-3.5 3.5 0 1.2-.8 2-2 2 1 1 2.4 1.5 3.8 1.5A4.2 4.2 0 0 0 9.5 17z"/>'
 };
 
@@ -123,6 +124,23 @@ const SECTIONS = [
       { type: 'toggle', key: 'activity.capslock', label: 'Verr. Maj', desc: 'Affiche « activé » ou « désactivé » à chaque appui' },
       { type: 'toggle', key: 'activity.copy', label: 'Copie', desc: 'Indique qu\'un texte, une image ou un fichier a été copié, sans montrer le contenu' }
     ] }
+  ] },
+
+  { id: 'cursor', label: 'Curseurs', icon: 'cursor', color: '#34c759', groups: [
+    { title: 'Curseurs Island', rows: [
+      { type: 'toggle', key: 'cursor.enabled', label: 'Utiliser les curseurs Island',
+        desc: 'Remplace les curseurs de Windows partout. Désactivé : les curseurs d\'avant sont remis.' }
+    ] },
+    { title: 'Thème', rows: [{ type: 'cursorThemes' }] },
+    { title: 'Mon image', when: (S) => S['cursor.theme'] === 'custom', rows: [{ type: 'cursorCustom' }],
+      desc: 'Une image PNG avec un fond transparent rend le mieux. Les autres curseurs (texte, flèches…) prennent la couleur choisie.' },
+    { title: 'Réglages', rows: [
+      { type: 'cursorColor' },
+      { type: 'segment', key: 'cursor.size', label: 'Taille', options: [[32, 'Petit'], [48, 'Moyen'], [64, 'Grand'], [96, 'Très grand'], [128, 'Géant']] },
+      { type: 'toggle', key: 'cursor.anim', label: 'Animation', when: (S) => S['cursor.theme'] !== 'custom',
+        desc: 'Les yeux clignent, le fantôme flotte, le néon pulse… (Occupé tourne toujours)' }
+    ] },
+    { title: 'Aperçu', rows: [{ type: 'cursorPreview' }] }
   ] },
 
   { id: 'pages', label: 'Onglets', icon: 'pages', color: '#0a84ff', groups: [
@@ -239,6 +257,18 @@ function switchEl(checked, onChange) {
   input.addEventListener('change', () => onChange(input.checked, input));
   lab.append(input, el('i'));
   return lab;
+}
+
+// Curseurs : options de dessin + image perso (gardée en mémoire)
+function curOpts(theme, color) {
+  return { theme, color, anim: S['cursor.anim'], hot: S['cursor.hot'] };
+}
+let curImgSrc = null, curImgP = null;
+function curCustomImg() {
+  return api.cursorImage().then((src) => {
+    if (src !== curImgSrc || !curImgP) { curImgSrc = src; curImgP = window.CursorDraw.loadImage(src); }
+    return curImgP;
+  });
 }
 
 // ---------- Construction des lignes ----------
@@ -404,6 +434,132 @@ const builders = {
       if (src) thumb.style.backgroundImage = `url("${src}")`;
       else thumb.classList.add('sky');
     });
+    return row;
+  },
+
+  // ---------- Curseurs ----------
+  cursorThemes() {
+    const D = window.CursorDraw;
+    const row = el('div', 'row col');
+    const grid = el('div', 'cur-themes');
+    for (const [id, th] of Object.entries(D.THEMES)) {
+      const b = el('button', 'cur-theme' + (S['cursor.theme'] === id ? ' active' : ''));
+      const c = el('canvas'); c.width = c.height = 56;
+      const o = curOpts(id, S['cursor.theme'] === id ? S['cursor.color'] : th.color);
+      if (id === 'custom') curCustomImg().then((img) => { o.img = img; D.draw(c, 'arrow', o); });
+      else D.draw(c, 'arrow', o);
+      b.append(c, el('span', '', th.name));
+      b.addEventListener('click', async () => {
+        if (id === 'custom' && !(await api.cursorImage())) { if (!(await api.cursorPickImage())) return; return; }
+        await api.setSetting('cursor.color', th.color);
+        setSetting('cursor.theme', id);
+      });
+      grid.appendChild(b);
+    }
+    row.appendChild(grid);
+    return row;
+  },
+
+  cursorColor() {
+    const row = el('div', 'row');
+    row.appendChild(labelBox('Couleur'));
+    const box = el('div', 'cur-colors');
+    for (const c of ['#5ad41e', '#34c759', '#64d2ff', '#0a84ff', '#a78bfa', '#ff6fae', '#ff453a', '#ffa646', '#ffd60a', '#8e8e93']) {
+      const b = el('button', 'cur-sw' + (S['cursor.color'].toLowerCase() === c ? ' active' : ''));
+      b.style.background = c;
+      b.title = c;
+      b.addEventListener('click', () => setSetting('cursor.color', c));
+      box.appendChild(b);
+    }
+    const pick = el('input', 'cur-pick');
+    pick.type = 'color';
+    pick.value = S['cursor.color'];
+    pick.title = 'Autre couleur';
+    pick.addEventListener('change', () => setSetting('cursor.color', pick.value));
+    box.appendChild(pick);
+    row.appendChild(box);
+    return row;
+  },
+
+  // Image perso + point de clic (clic sur l'image pour le placer)
+  cursorCustom() {
+    const row = el('div', 'row col');
+    const top = el('div', 'cur-custom-top');
+    top.appendChild(labelBox('Image du curseur', 'Clique sur l\'image à l\'endroit qui doit cliquer (la croix rouge)'));
+    const pick = el('button', 'btn primary', S['cursor.custom'] ? 'Changer…' : 'Choisir une image…');
+    pick.addEventListener('click', async () => { if (await api.cursorPickImage()) toast('Image enregistrée'); });
+    top.appendChild(pick);
+    row.appendChild(top);
+    const stage = el('div', 'cur-hot');
+    const img = el('img');
+    const mark = el('i');
+    stage.append(img, mark);
+    const place = () => { mark.style.left = (S['cursor.hot'].x * 100) + '%'; mark.style.top = (S['cursor.hot'].y * 100) + '%'; };
+    place();
+    api.cursorImage().then((src) => { if (src) img.src = src; else stage.classList.add('none'); });
+    stage.addEventListener('click', (e) => {
+      const r = stage.getBoundingClientRect();
+      const x = Math.round(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * 100) / 100;
+      const y = Math.round(Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) * 100) / 100;
+      S['cursor.hot'] = { x, y };
+      place();
+      setSetting('cursor.hot', { x, y });
+    });
+    row.appendChild(stage);
+    return row;
+  },
+
+  // Tous les curseurs du thème, animés, + une zone pour les essayer
+  cursorPreview() {
+    const D = window.CursorDraw;
+    const row = el('div', 'row col');
+    const grid = el('div', 'cur-grid');
+    const o = curOpts(S['cursor.theme'], S['cursor.color']);
+    const cells = [];
+    for (const role of D.ROLES) {
+      const cell = el('div', 'cur-cell');
+      const c = el('canvas'); c.width = c.height = 48;
+      cell.append(c, el('small', '', D.LABELS[role]));
+      grid.appendChild(cell);
+      cells.push({ c, role, fr: D.frames(role, o) });
+    }
+    row.appendChild(grid);
+    const zone = el('div', 'cur-try');
+    const tries = [['arrow', 'Survole ici'], ['hand', 'Un lien'], ['text', 'Du texte'], ['busy', 'Occupé']];
+    const zones = tries.map(([role, text]) => { const z = el('div', '', text); zone.appendChild(z); return { z, role }; });
+    row.appendChild(zone);
+    row.appendChild(el('small', 'cur-note', S['cursor.enabled']
+      ? 'Les curseurs Island sont actifs dans tout Windows.'
+      : 'Aperçu seulement : active « Utiliser les curseurs Island » pour les mettre dans Windows.'));
+
+    const start = (img) => {
+      o.img = img;
+      // Zone d'essai : vrai curseur CSS (taille réelle, 128 px au plus)
+      const S0 = Math.min(128, S['cursor.size']);
+      for (const { z, role } of zones) {
+        const cv = el('canvas'); cv.width = cv.height = S0;
+        D.draw(cv, role, o, 0, D.frames(role, o).n);
+        const [hx, hy] = D.hotspot(role, o).map((v) => Math.round((v / 32) * S0));
+        z.style.cursor = `url(${cv.toDataURL()}) ${hx} ${hy}, auto`;
+      }
+      const t0 = performance.now();
+      const tick = (now) => {
+        if (!grid.isConnected) return;
+        for (const { c, role, fr } of cells) {
+          // image de l'animation selon le temps écoulé (durées en 1/60 s)
+          let f = 0;
+          if (fr.n > 1) {
+            const total = fr.rates.reduce((a, b) => a + b, 0);
+            let t = ((now - t0) / (1000 / 60)) % total;
+            while (t >= fr.rates[f]) { t -= fr.rates[f]; f++; }
+          }
+          if (c._f !== f) { c._f = f; D.draw(c, role, o, f, fr.n); }
+        }
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    };
+    if (o.theme === 'custom') curCustomImg().then(start); else start(null);
     return row;
   },
 

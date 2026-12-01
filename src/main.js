@@ -12,6 +12,7 @@ const { DownloadWatcher } = require('./downloads');
 const { DeviceWatcher } = require('./devices');
 const { KeyWatcher } = require('./keys');
 const dock = require('./dock');
+const cursors = require('./cursors');
 const clips = require('./clipboard');
 
 // Zone transparente qui contient la pilule (taille max ouverte + marge pour l'ombre)
@@ -388,6 +389,34 @@ ipcMain.on('idle:clearImage', () => {
   settings.set('idle.image', '');
 });
 
+// ---------- Curseurs ----------
+const CURSOR_DIR = () => path.join(app.getPath('userData'), 'curseur-image');
+ipcMain.handle('cursor:pickImage', async () => {
+  const res = await dialog.showOpenDialog(settingsWin || win, {
+    title: 'Image pour le curseur',
+    properties: ['openFile'],
+    filters: [{ name: 'Images', extensions: ['png', 'gif', 'webp', 'jpg', 'jpeg', 'bmp', 'ico'] }]
+  });
+  if (res.canceled || !res.filePaths[0]) return false;
+  const img = nativeImage.createFromPath(res.filePaths[0]);
+  if (img.isEmpty()) return false;
+  // Gardée en PNG (transparence conservée), 256 px au plus
+  const { width, height } = img.getSize();
+  const small = Math.max(width, height) > 256 ? img.resize(width >= height ? { width: 256, quality: 'best' } : { height: 256, quality: 'best' }) : img;
+  fs.mkdirSync(CURSOR_DIR(), { recursive: true });
+  for (const f of fs.readdirSync(CURSOR_DIR())) { try { fs.unlinkSync(path.join(CURSOR_DIR(), f)); } catch { } }
+  const dest = path.join(CURSOR_DIR(), `curseur-${Date.now()}.png`);
+  fs.writeFileSync(dest, small.toPNG());
+  settings.set('cursor.custom', dest);
+  settings.set('cursor.theme', 'custom');
+  return true;
+});
+ipcMain.handle('cursor:image', () => {
+  const p = settings.get('cursor.custom');
+  if (!p || path.dirname(p) !== CURSOR_DIR() || !fs.existsSync(p)) return null;
+  return 'data:image/png;base64,' + fs.readFileSync(p).toString('base64');
+});
+
 ipcMain.on('idle:test', () => { if (win && !win.isDestroyed()) win.webContents.send('idle:test'); });
 
 // ---------- Textes copiés ----------
@@ -494,6 +523,7 @@ if (!app.requestSingleInstanceLock()) {
 
     // Dock (barre des tâches)
     dock.init(settings, log);
+    cursors.init(settings, log);
     dock.setCommands(
       (cmd) => media && media.send(cmd),                                                      // musique
       (cmd) => win && !win.isDestroyed() && win.webContents.send('timer:cmd', cmd)            // minuteur

@@ -173,3 +173,32 @@ h1 { font-size: 21px; font-weight: 700; margin: 4px 0 16px; }
 .fx-ctrl { display: flex; align-items: center; gap: 10px; }
 .fx-ctrl input[type=range] { flex: 1; accent-color: #0a84ff; }
 .fx-zv { width: 36px; text-align: right; font-variant-numeric: tabular-nums; color: #d1d1d6; }
+
+/* ---------- Curseurs ---------- */
+.cur-themes { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.cur-theme { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 4px 8px; border-radius: 10px;
+  background: #3a3a3c; border: 2px solid transparent; color: #fff; cursor: pointer; font: inherit; font-size: 12px; }
+.cur-theme:hover { background: #48484a; }
+.cur-theme.active { border-color: #0a84ff; background: #2c3a4f; }
+.cur-theme canvas { width: 56px; height: 56px; }
+.cur-colors { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.cur-sw { width: 22px; height: 22px; border-radius: 50%; border: 2px solid rgba(255,255,255,.15); cursor: pointer; padding: 0; }
+.cur-sw.active { border-color: #fff; box-shadow: 0 0 0 2px #0a84ff; }
+.cur-pick { width: 28px; height: 24px; border: none; background: none; cursor: pointer; padding: 0; }
+.cur-custom-top { display: flex; align-items: center; gap: 12px; }
+.cur-custom-top .label { flex: 1; }
+.cur-hot { position: relative; width: 160px; height: 160px; align-self: center; border-radius: 10px; cursor: crosshair;
+  background: repeating-conic-gradient(#3a3a3c 0 25%, #2c2c2e 0 50%) 0 0 / 16px 16px; }
+.cur-hot img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.cur-hot.none img { display: none; }
+.cur-hot i { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; pointer-events: none;
+  background: linear-gradient(#ff453a, #ff453a) center / 2px 100% no-repeat, linear-gradient(#ff453a, #ff453a) center / 100% 2px no-repeat; }
+.cur-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 6px; }
+.cur-cell { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 2px; border-radius: 8px;
+  background: linear-gradient(135deg, #1c2b4a, #3a3a3c); }
+.cur-cell canvas { width: 48px; height: 48px; }
+.cur-cell small { font-size: 10.5px; color: #c7c7cc; text-align: center; }
+.cur-try { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.cur-try div { height: 64px; border-radius: 10px; background: #e9eef5; color: #3a3a3c; display: flex; align-items: center; justify-content: center; font-size: 12px; }
+.cur-try div:nth-child(2n) { background: #1c2b4a; color: #e5e5ea; }
+.cur-note { color: #8e8e93; font-size: 11.5px; }

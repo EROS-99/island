@@ -43,6 +43,15 @@ const DEFAULTS = {
   'dock.startButton': 'launcher',    // launcher (menu Démarrer Island) | windows (menu Démarrer de Windows)
   'dock.winKey': true,               // la touche Windows seule ouvre le menu Island
 
+  // Curseurs Island (remplacent ceux de Windows)
+  'cursor.enabled': false,
+  'cursor.theme': 'blob',            // blob | ghost | cat | neon | candy | custom
+  'cursor.color': '#5ad41e',
+  'cursor.size': 48,                 // 32 | 48 | 64 | 96 | 128 px
+  'cursor.anim': true,               // yeux qui clignent, néon qui pulse…
+  'cursor.custom': '',               // image perso (copiée dans le dossier d'Island)
+  'cursor.hot': { x: 0.08, y: 0.08 },  // point de clic de l'image perso (0 à 1)
+
   // Textes copiés
   'clip.enabled': true,
   'clip.max': 30,
@@ -124,7 +133,9 @@ const ENUMS = {
   'dock.style': ['glass', 'acrylic'],
   'dock.size': ['small', 'medium', 'large'],
   'dock.startButton': ['launcher', 'windows'],
-  'dock.layout': ['full', 'floating']
+  'dock.layout': ['full', 'floating'],
+  'cursor.theme': ['blob', 'ghost', 'cat', 'neon', 'candy', 'custom'],
+  'cursor.size': [32, 48, 64, 96, 128]
 };
 
 // La valeur doit avoir le même type que la valeur par défaut
@@ -137,6 +148,8 @@ function valid(key, value) {
   if (key === 'dock.margin') return Number.isFinite(value) && value >= 0 && value <= 40;
   if (key === 'dock.maxApps') return [0, 6, 8, 10, 12, 16].includes(value);
   if (Array.isArray(def)) return Array.isArray(value) && value.every((v) => typeof v === 'string');
+  if (key === 'cursor.color') return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+  if (key === 'cursor.hot') return value && [value.x, value.y].every((n) => Number.isFinite(n) && n >= 0 && n <= 1);
   if (key === 'idle.focus') {
     return value && [value.x, value.y].every((n) => Number.isFinite(n) && n >= 0 && n <= 1)
       && Number.isFinite(value.zoom) && value.zoom >= 1 && value.zoom <= 4;
