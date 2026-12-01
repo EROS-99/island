@@ -265,8 +265,8 @@ const BROWSERS = /^(brave|chrome|chromium|msedge|firefox|opera|opera_gx|vivaldi|
 let onPillSince = 0;
 let passSig = '';
 // Mode « navigateur » : dans un navigateur web, la pilule devient transparente au survol
-// (clic rapide = sur les onglets derrière) et ne s'ouvre qu'après 0,8 s. Ailleurs : normale.
-const DWELL_WEB = 800;
+// (clic rapide = sur les onglets derrière) et ne s'ouvre qu'après 1,5 s. Ailleurs : normale.
+const DWELL_WEB = 1500;
 
 function setCapture(on) {
   if (on === capturing || !win) return;
@@ -282,10 +282,14 @@ function watchCursor() {
     const cx = b.x + b.width / 2;
     const z = scale();
     const pos = settings.get('appearance.position');
-    const pw = (pillWidth + 8) * z;
-    const pl = pos === 'left' ? b.x + 8 * z : pos === 'right' ? b.x + b.width - 8 * z - pw : cx - pw / 2;
-    const onPill = c.y >= b.y && c.y <= b.y + (8 + pillHeight + 4) * z && c.x >= pl && c.x <= pl + pw;
-    const inWin = c.x >= b.x && c.x <= b.x + b.width && c.y >= b.y && c.y <= b.y + b.height;
+    // Zone réelle de la pilule (fermée ou ouverte : sa taille est envoyée par l'interface)
+    const inRect = (m) => {
+      const pw = (pillWidth + 8 + 2 * m) * z;
+      const pl = pos === 'left' ? b.x + (8 - m) * z : pos === 'right' ? b.x + b.width - (8 - m) * z - pw : cx - pw / 2;
+      return c.y >= b.y && c.y <= b.y + (8 + pillHeight + 4 + m) * z && c.x >= pl && c.x <= pl + pw;
+    };
+    const onPill = inRect(0);
+    const nearPill = inRect(14);   // petite marge quand elle est ouverte (le temps qu'elle grandisse)
 
     // Cliquer derrière la pilule :
     // - dwell  : la pilule ne prend la souris qu'après un court arrêt dessus (clic rapide = derrière)
@@ -306,10 +310,11 @@ function watchCursor() {
     const sig = `${blocked}|${ghost}|${onPill}`;
     if (sig !== passSig) { passSig = sig; win.webContents.send('island:pass', { blocked, ghost, over: onPill }); }
 
-    setCapture(!blocked && (rendererOpen || onPill));
+    // La pilule ne prend la souris que sur elle-même : à côté, les clics passent toujours
+    setCapture(!blocked && (onPill || (rendererOpen && nearPill)));
 
     // Sécurité : si la souris est partie mais que la pilule est restée ouverte, on la ferme
-    if (rendererOpen && !inWin) {
+    if (rendererOpen && !nearPill) {
       if (!outSince) outSince = Date.now();
       else if (Date.now() - outSince > 700) {
         outSince = 0;
@@ -321,7 +326,6 @@ function watchCursor() {
 
 ipcMain.on('island:hover', (_e, isOpen) => {
   rendererOpen = !!isOpen;
-  if (isOpen) setCapture(true);
 });
 ipcMain.on('app:log', (_e, msg) => log(msg));
 

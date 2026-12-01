@@ -31,7 +31,7 @@ const SECTIONS = [
       { type: 'toggle', key: 'island.enabled', label: 'Afficher la pilule',
         desc: 'Désactivée, Island reste ouvert près de l\'horloge (paramètres, mises à jour)' },
       { type: 'segment', key: 'island.passThrough', label: 'Cliquer derrière la pilule', col: true,
-        desc: 'Navigateur : dans Brave, Chrome, Edge…, la pilule devient transparente au survol (clic rapide = sur tes onglets) et s\'ouvre après 0,8 s. Ailleurs, elle marche normalement. Alt maintenu : toujours traversable.',
+        desc: 'Navigateur : dans Brave, Chrome, Edge…, la pilule devient transparente au survol (clic rapide = sur tes onglets) et s\'ouvre après 1,5 s. Ailleurs, elle marche normalement. Alt maintenu : toujours traversable.',
         options: [['dwell', 'Navigateur'], ['alt', 'Seulement avec Alt'], ['always', 'Toujours laisser passer'], ['off', 'Jamais']] }
     ] },
     { title: 'Démarrage', rows: [
