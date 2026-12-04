@@ -9,7 +9,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round
 .cc {
   position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden;
   border-radius: 20px;
-  background: linear-gradient(135deg, rgba(255,255,255,.12), rgba(255,255,255,.02) 50%, rgba(255,255,255,.06)), rgba(22,22,30,.97);
+  background: linear-gradient(135deg, rgba(255,255,255,.08), rgba(255,255,255,0) 50%, rgba(255,255,255,.04)), #18181f;
   border: 1px solid rgba(255,255,255,.16); box-shadow: inset 0 1px 0 rgba(255,255,255,.2);
   animation: pop .18s cubic-bezier(.3, 1.4, .5, 1);
 }

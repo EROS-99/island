@@ -44,10 +44,12 @@ function renderMain() {
   $('l-bt').textContent = cc.bt === 'on' && btDev ? btDev.name : 'Bluetooth';
 
   const h = net.hotspot;
-  $('q-hot').classList.toggle('on', !!(h && h.state === 'on'));
+  const hotOn = net.hotspotBusy ? !!net.hotspotWant : !!(h && h.state === 'on');
+  $('q-hot').classList.toggle('on', hotOn);
   $('q-hot').classList.toggle('na', !!(h && h.state === 'none'));
   $('q-hot').classList.toggle('busy', !!net.hotspotBusy);
-  $('l-hot').textContent = h && h.state === 'on' && h.clients ? `Point d'accès · ${h.clients}` : "Point d'accès";
+  $('l-hot').textContent = net.hotspotBusy ? (net.hotspotWant ? 'Activation…' : 'Arrêt…')
+    : h && h.state === 'on' && h.clients ? `Point d'accès · ${h.clients}` : "Point d'accès";
 
   $('q-mute').classList.toggle('on', !!sys.mute);
 
@@ -285,15 +287,15 @@ function renderBt() {
 function renderHotspot() {
   const { net } = data;
   const h = net.hotspot;
-  $('sub-switch').checked = !!(h && h.state === 'on');
-  $('sub-switch').disabled = !h || h.state === 'none' || !!net.hotspotBusy;
+  $('sub-switch').checked = net.hotspotBusy ? !!net.hotspotWant : !!(h && h.state === 'on');
+  $('sub-switch').disabled = !h || h.state === 'none';
   foot([['hotspot', 'Plus de paramètres']]);
-  const sig = JSON.stringify([h, net.hotspotBusy, net.hotspotMsg, showPass]);
+  const sig = JSON.stringify([h, net.hotspotBusy, net.hotspotWant, net.hotspotMsg, showPass]);
   if (sig === lastSig) return;
   lastSig = sig;
   if (!h) { setBody(empty('Lecture du point d\'accès…')); return; }
   if (h.state === 'none') { setBody(empty('Pas de connexion Internet à partager.<br>Connecte-toi d\'abord à un réseau (Wi-Fi ou câble).')); return; }
-  const status = net.hotspotBusy ? (h.state === 'on' ? 'Arrêt…' : 'Démarrage…') : h.state === 'on' ? 'Activé' : 'Désactivé';
+  const status = net.hotspotBusy ? (net.hotspotWant ? 'Activation…' : 'Arrêt…') : h.state === 'on' ? 'Activé' : 'Désactivé';
   setBody(`
     <div class="kv"><span>État</span><b>${status}</b></div>
     <div class="kv"><span>Nom du réseau</span><b>${esc(h.ssid || '—')}</b><button class="icon-btn" data-copy="${esc(h.ssid || '')}" title="Copier">${ICON.copy}</button></div>

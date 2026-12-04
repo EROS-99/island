@@ -624,6 +624,7 @@ function onBridgeEvent(ev) {
       send({ cmd: 'winkey', on: !!settings.get('dock.winKey') });
       send({ cmd: 'genie', on: !!settings.get('dock.genie') });
       if (pins.some((p) => p.appId)) send({ cmd: 'apps' });   // noms et icônes des applis du Store épinglées
+      setTimeout(() => { startNet(); netSend({ cmd: 'state' }); }, 6000);   // centre de contrôle prêt d'avance
       genieSig = '';
       sendGenieTargets();
       reservedFor = '';
@@ -1035,11 +1036,9 @@ function startNet() {
   netProc.on('exit', () => { netProc = null; });
 }
 function netSend(o) { startNet(); if (netProc) { try { netProc.stdin.write(JSON.stringify(o) + '\n'); } catch { } } }
-// Arrêté une minute après la fermeture du centre de contrôle
-function stopNetSoon() {
-  clearTimeout(netKill);
-  netKill = setTimeout(() => { if (netProc) { try { netProc.stdin.end(); netProc.kill(); } catch { } netProc = null; } }, 60000);
-}
+// Le script reste prêt tant que le dock tourne : le centre de contrôle répond tout de suite
+function stopNetSoon() { }
+function stopNet() { if (netProc) { try { netProc.stdin.end(); netProc.kill(); } catch { } netProc = null; } }
 function onNetEvent(ev) {
   if (ev.type === 'state') {
     cc.wifi = ev.wifi; cc.bt = ev.bt;
@@ -1059,10 +1058,12 @@ function onNetEvent(ev) {
     if (!ev.ok) conn.btMsg = { name: ev.name, text: ev.on ? 'Connexion impossible : l\'appareil est-il allumé et à portée ?' : 'Déconnexion impossible' };
   } else if (ev.type === 'hotspot') {
     conn.hotspot = ev;
-    conn.hotspotBusy = false;
+    // On reste « en cours » tant que Windows n'a pas fini de basculer
+    if (ev.state !== 'busy' && (ev.state === 'none' || (ev.state === 'on') === !!conn.hotspotWant)) conn.hotspotBusy = false;
   } else if (ev.type === 'hotspotError') {
     conn.hotspotMsg = 'Impossible : ' + ev.message;
     conn.hotspotBusy = false;
+    log('[connexions] point d\'accès :', ev.message);
   } else if (ev.type === 'error') log('[connexions] erreur :', ev.message);
   sendCC();
 }
@@ -1132,7 +1133,12 @@ ipcMain.on('cc:action', (_e, a) => {
       netSend({ cmd: 'btConnect', name: a.name, on: !!a.on });
       break;
     // Point d'accès mobile
-    case 'hotspot': conn.hotspotBusy = true; conn.hotspotMsg = null; sendCC(); netSend({ cmd: 'hotspot', on: !!a.on }); break;
+    case 'hotspot':
+      // L'interrupteur bascule tout de suite ; Windows confirme quelques secondes plus tard
+      conn.hotspotBusy = true; conn.hotspotWant = !!a.on; conn.hotspotMsg = null;
+      sendCC();
+      netSend({ cmd: 'hotspot', on: !!a.on });
+      break;
     case 'hotspotState': netSend({ cmd: 'hotspotState' }); break;
     case 'copy': if (typeof a.text === 'string') require('electron').clipboard.writeText(a.text); break;
     case 'capture': closeCC(); setTimeout(() => send({ cmd: 'keys', vks: [0x5B, 0x10, 0x53] }), 250); break;   // Windows + Maj + S
@@ -1251,6 +1257,7 @@ function enable() {
   startBridge();
 }
 function disable() {
+  stopNet();
   hidePreview();
   if (previewWin && !previewWin.isDestroyed()) previewWin.destroy();
   previewWin = null;

@@ -154,6 +154,24 @@ function AwaitAction($op, [int]$ms = 10000) {
   $t = $asTaskAct.Invoke($null, @($op))
   return $t.Wait($ms)
 }
+# Opérations longues SANS bloquer : on les lance, et la boucle principale regarde quand elles finissent.
+# Comme ça, activer le point d'accès n'attend pas la fin d'une recherche Wi-Fi (et inversement).
+$script:jobs = New-Object System.Collections.ArrayList
+function TaskOf($op, [Type]$type) { return $asTaskOp.MakeGenericMethod($type).Invoke($null, @($op)) }
+function TaskOfAction($op) { return $asTaskAct.Invoke($null, @($op)) }
+function Later($task, [scriptblock]$done, [int]$timeoutSec = 30) {
+  [void]$script:jobs.Add(@{ t = $task; done = $done; until = [DateTime]::Now.AddSeconds($timeoutSec) })
+}
+function After([int]$ms, [scriptblock]$done) { Later ([System.Threading.Tasks.Task]::Delay($ms)) $done }
+function Run-Jobs {
+  if ($script:jobs.Count -eq 0) { return }
+  foreach ($j in @($script:jobs)) {
+    if ($j.t.IsCompleted -or [DateTime]::Now -gt $j.until) {
+      $script:jobs.Remove($j)
+      try { & $j.done $j.t } catch { Say 'error' $_.Exception.Message }
+    }
+  }
+}
 
 $null = [Windows.Devices.Radios.Radio, Windows.System.Devices, ContentType = WindowsRuntime]
 $null = [Windows.Devices.WiFi.WiFiAdapter, Windows.System.Devices, ContentType = WindowsRuntime]
@@ -163,11 +181,14 @@ $null = [Windows.Networking.Connectivity.NetworkInformation, Windows.Networking.
 $null = [Windows.Networking.NetworkOperators.NetworkOperatorTetheringManager, Windows.Networking.NetworkOperators, ContentType = WindowsRuntime]
 
 # ---------- Radios (Wi-Fi, Bluetooth) ----------
+$script:radios = $null
 function Get-Radio([string]$kind) {
   try {
-    $null = Await ([Windows.Devices.Radios.Radio]::RequestAccessAsync()) ([Windows.Devices.Radios.RadioAccessStatus])
-    $all = Await ([Windows.Devices.Radios.Radio]::GetRadiosAsync()) ([System.Collections.Generic.IReadOnlyList[Windows.Devices.Radios.Radio]])
-    return $all | Where-Object { "$($_.Kind)" -eq $kind } | Select-Object -First 1
+    if (-not $script:radios) {   # lu une seule fois : l'état de chaque radio reste à jour tout seul
+      $null = Await ([Windows.Devices.Radios.Radio]::RequestAccessAsync()) ([Windows.Devices.Radios.RadioAccessStatus])
+      $script:radios = @(Await ([Windows.Devices.Radios.Radio]::GetRadiosAsync()) ([System.Collections.Generic.IReadOnlyList[Windows.Devices.Radios.Radio]]))
+    }
+    return $script:radios | Where-Object { "$($_.Kind)" -eq $kind } | Select-Object -First 1
   } catch { return $null }
 }
 function RadioState([string]$kind) {
@@ -175,11 +196,11 @@ function RadioState([string]$kind) {
   if (-not $r) { return 'none' }
   if ("$($r.State)" -eq 'On') { return 'on' } else { return 'off' }
 }
-function Set-Radio([string]$kind, [bool]$on) {
+function Set-Radio([string]$kind, [bool]$on, [scriptblock]$done) {
   $r = Get-Radio $kind
-  if (-not $r) { return }
+  if (-not $r) { & $done $null; return }
   $st = if ($on) { [Windows.Devices.Radios.RadioState]::On } else { [Windows.Devices.Radios.RadioState]::Off }
-  $null = Await ($r.SetStateAsync($st)) ([Windows.Devices.Radios.RadioAccessStatus])
+  Later (TaskOf ($r.SetStateAsync($st)) ([Windows.Devices.Radios.RadioAccessStatus])) $done 15
 }
 
 # ---------- Wi-Fi ----------
@@ -213,11 +234,22 @@ function Known-Profiles {
   } catch { }
   return $names
 }
+$script:scanning = $false
 function Scan-Wifi {
   $a = Get-Adapter
   if (-not $a) { Write-Json @{ type = 'wifi'; radio = (RadioState 'WiFi'); adapter = $false; access = $script:wifiAccess; list = @() }; return }
+  if ((RadioState 'WiFi') -ne 'on') { Report-Wifi; return }
+  if ($script:scanning) { return }
+  $script:scanning = $true
+  # D'abord ce que Windows connaît déjà (instantané), puis la liste à jour quand la recherche finit
+  Report-Wifi
+  try { Later (TaskOfAction ($a.ScanAsync())) { $script:scanning = $false; Report-Wifi } 10 }
+  catch { $script:scanning = $false }
+}
+function Report-Wifi {
+  $a = Get-Adapter
+  if (-not $a) { return }
   $radio = RadioState 'WiFi'
-  if ($radio -eq 'on') { try { $null = AwaitAction ($a.ScanAsync()) 8000 } catch { } }
   $known = Known-Profiles
   $cur = Connected-Ssid
   $seen = @{}
@@ -242,18 +274,23 @@ function Connect-Wifi([string]$ssid, [string]$password) {
   foreach ($n in $a.NetworkReport.AvailableNetworks) { if ("$($n.Ssid)" -eq $ssid) { $net = $n; break } }
   if (-not $net) { Write-Json @{ type = 'wifiResult'; ssid = $ssid; ok = $false; status = 'NetworkNotAvailable' }; return }
   $kind = [Windows.Devices.WiFi.WiFiReconnectionKind]::Automatic
+  $T = [Windows.Devices.WiFi.WiFiConnectionResult]
   try {
     if ($password) {
       $cred = New-Object Windows.Security.Credentials.PasswordCredential
       $cred.Password = $password
-      $res = Await ($a.ConnectAsync($net, $kind, $cred)) ([Windows.Devices.WiFi.WiFiConnectionResult]) 25000
+      $task = TaskOf ($a.ConnectAsync($net, $kind, $cred)) $T
     } else {
-      $res = Await ($a.ConnectAsync($net, $kind)) ([Windows.Devices.WiFi.WiFiConnectionResult]) 25000
+      $task = TaskOf ($a.ConnectAsync($net, $kind)) $T
     }
-    $st = if ($res) { "$($res.ConnectionStatus)" } else { 'Timeout' }
-    Write-Json @{ type = 'wifiResult'; ssid = $ssid; ok = ($st -eq 'Success'); status = $st }
+    $script:connSsid = $ssid
+    Later $task {
+      param($t)
+      $st = if ($t.IsCompleted -and -not $t.IsFaulted -and $t.Result) { "$($t.Result.ConnectionStatus)" } else { 'Timeout' }
+      Write-Json @{ type = 'wifiResult'; ssid = $script:connSsid; ok = ($st -eq 'Success'); status = $st }
+      Report-Wifi
+    } 30
   } catch { Write-Json @{ type = 'wifiResult'; ssid = $ssid; ok = $false; status = $_.Exception.Message } }
-  Scan-Wifi
 }
 
 # ---------- Bluetooth ----------
@@ -308,10 +345,14 @@ function Set-Hotspot([bool]$on) {
   if (-not $m) { Write-Json @{ type = 'hotspot'; state = 'none' }; return }
   try {
     $op = if ($on) { $m.StartTetheringAsync() } else { $m.StopTetheringAsync() }
-    $res = Await $op ([Windows.Networking.NetworkOperators.NetworkOperatorTetheringOperationResult]) 20000
-    if ($res -and "$($res.Status)" -ne 'Success') { Say 'hotspotError' "$($res.Status) $($res.AdditionalErrorMessage)" }
-  } catch { Say 'hotspotError' $_.Exception.Message }
-  Hotspot-State
+    Later (TaskOf $op ([Windows.Networking.NetworkOperators.NetworkOperatorTetheringOperationResult])) {
+      param($t)
+      if ($t.IsCompleted -and -not $t.IsFaulted -and $t.Result -and "$($t.Result.Status)" -ne 'Success') {
+        Say 'hotspotError' "$($t.Result.Status) $($t.Result.AdditionalErrorMessage)"
+      } elseif (-not $t.IsCompleted) { Say 'hotspotError' 'Windows ne répond pas' }
+      Hotspot-State
+    } 25
+  } catch { Say 'hotspotError' $_.Exception.Message; Hotspot-State }
 }
 
 function All-State {
@@ -323,7 +364,8 @@ $stdin = New-Object System.IO.StreamReader([Console]::OpenStandardInput())
 $pending = $stdin.ReadLineAsync()
 $tick = 0
 while ($true) {
-  if ($pending.Wait(1000)) {
+  Run-Jobs
+  if ($pending.Wait(120)) {
     $line = $pending.Result
     if ($null -eq $line) { break }
     $pending = $stdin.ReadLineAsync()
@@ -333,14 +375,14 @@ while ($true) {
         'state'          { All-State; Hotspot-State }
         'wifiScan'       { Scan-Wifi }
         'wifiConnect'    { Connect-Wifi ([string]$c.ssid) ([string]$c.password) }
-        'wifiDisconnect' { $a = Get-Adapter; if ($a) { $a.Disconnect() }; Start-Sleep -Milliseconds 600; Scan-Wifi }
-        'wifiRadio'      { Set-Radio 'WiFi' ([bool]$c.on); Start-Sleep -Milliseconds 800; All-State; Scan-Wifi }
+        'wifiDisconnect' { $a = Get-Adapter; if ($a) { $a.Disconnect() }; After 600 { Report-Wifi } }
+        'wifiRadio'      { Set-Radio 'WiFi' ([bool]$c.on) { All-State; After 1200 { Scan-Wifi } } }
         'btList'         { List-Bt }
-        'btRadio'        { Set-Radio 'Bluetooth' ([bool]$c.on); Start-Sleep -Milliseconds 500; All-State; List-Bt }
+        'btRadio'        { Set-Radio 'Bluetooth' ([bool]$c.on) { All-State; List-Bt } }
         'btConnect'      {
           $n = [IslandNet.BtAudio]::Connect([string]$c.name, [bool]$c.on)
           Write-Json @{ type = 'btResult'; name = [string]$c.name; on = [bool]$c.on; ok = ($n -gt 0) }
-          Start-Sleep -Milliseconds 2500; List-Bt
+          After 1500 { List-Bt }; After 4000 { List-Bt }
         }
         'hotspot'        { Set-Hotspot ([bool]$c.on) }
         'hotspotState'   { Hotspot-State }
@@ -349,7 +391,7 @@ while ($true) {
   }
   # L'appli principale est-elle toujours là ?
   $tick++
-  if ($tick -ge 5) {
+  if ($tick -ge 40) {
     $tick = 0
     if ($ParentPid -and -not (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue)) { break }
   }
