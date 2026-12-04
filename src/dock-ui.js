@@ -5,7 +5,23 @@ const SIZES = { small: 40, medium: 48, large: 56 };
 
 let overflowKeys = [];
 
-function render(st) {
+// Nombre d'applis visibles : on part du réglage, puis on retire des places tant que le dock
+// déborde vraiment (widget de gauche, zone système à droite, taille de l'écran comprises).
+let lastSt = null;
+let fitMax = 0;          // limite trouvée en mesurant (0 = pas encore mesuré)
+function fits() {
+  const W = document.documentElement.clientWidth;
+  const center = $('zone-center').scrollWidth;
+  const right = $('zone-right').scrollWidth;
+  if (document.body.classList.contains('full')) {
+    // Le centre est au milieu : chaque côté doit pouvoir loger la zone système (et un widget lisible à gauche)
+    return center <= W - 2 * Math.max(right, 190) - 30;
+  }
+  return $('dock').scrollWidth <= Math.min(W, window.screen.availWidth) - 8;
+}
+function render(st, again) {
+  lastSt = st;
+  if (!again) fitMax = 0;
   document.documentElement.style.setProperty('--cell', (SIZES[st.size] || 48) + 'px');
   document.body.classList.toggle('acrylic', st.style === 'acrylic');
   document.body.classList.toggle('replace', !!st.replace);
@@ -19,7 +35,7 @@ function render(st) {
   // Comme Windows : un nombre de places, le reste derrière le bouton ⋯
   let visible = st.items;
   let hidden = [];
-  const max = Math.max(1, st.maxSlots || 12);
+  const max = Math.max(1, fitMax || st.maxSlots || 12);
   if (st.items.length > max) {
     visible = st.items.slice(0, max);
     hidden = st.items.slice(max);
@@ -42,9 +58,14 @@ function render(st) {
   $('more').hidden = !hidden.length;
   $('more').title = hidden.length + ' autre' + (hidden.length > 1 ? 's' : '') + ' appli' + (hidden.length > 1 ? 's' : '');
   $('more').classList.toggle('has-active', hidden.some((i) => i.windows.length));
+  // Ça déborde ? Une place de moins (le reste passe derrière ⋯), et on remesure
+  if (!fits() && max > 1 && st.items.length > 1) { fitMax = Math.min(max, st.items.length) - 1; render(st, true); return; }
   requestAnimationFrame(reportWidth);
   requestAnimationFrame(reportRects);
 }
+// L'écran ou la fenêtre change de taille : on recalcule
+let refitTimer = null;
+window.addEventListener('resize', () => { clearTimeout(refitTimer); refitTimer = setTimeout(() => { if (lastSt) render(lastSt); }, 150); });
 
 // Position de chaque icône (pour l'effet Génie : la fenêtre est aspirée dans SON icône)
 let lastRects = '';
