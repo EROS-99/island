@@ -1016,13 +1016,60 @@ async function onSearchResults(ev) {
   if (launcherWin && !launcherWin.isDestroyed()) launcherWin.webContents.send('launcher:results', lastSearch);
 }
 
+// ---------- Connexions du centre de contrôle (Wi-Fi, Bluetooth, point d'accès) ----------
+// Script à part : les recherches de réseaux prennent quelques secondes sans bloquer le dock.
+const NET_SCRIPT = path.join(__dirname, 'connect.ps1').replace('app.asar', 'app.asar.unpacked');
+let netProc = null, netKill = null;
+const conn = { wifi: null, bt: null, hotspot: null, wifiMsg: null, btBusy: null, hotspotMsg: null, wifiBusy: null };
+function startNet() {
+  clearTimeout(netKill);
+  if (netProc || process.platform !== 'win32') return;
+  netProc = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', NET_SCRIPT,
+    '-ParentPid', String(process.pid)], { windowsHide: true });
+  readline.createInterface({ input: netProc.stdout }).on('line', (line) => {
+    let ev;
+    try { ev = JSON.parse(line); } catch { return; }
+    try { onNetEvent(ev); } catch (e) { log('[connexions] événement ignoré :', e.message); }
+  });
+  netProc.stderr.on('data', (d) => log('[connexions]', d.toString().trim()));
+  netProc.on('exit', () => { netProc = null; });
+}
+function netSend(o) { startNet(); if (netProc) { try { netProc.stdin.write(JSON.stringify(o) + '\n'); } catch { } } }
+// Arrêté une minute après la fermeture du centre de contrôle
+function stopNetSoon() {
+  clearTimeout(netKill);
+  netKill = setTimeout(() => { if (netProc) { try { netProc.stdin.end(); netProc.kill(); } catch { } netProc = null; } }, 60000);
+}
+function onNetEvent(ev) {
+  if (ev.type === 'state') {
+    cc.wifi = ev.wifi; cc.bt = ev.bt;
+  } else if (ev.type === 'wifi') {
+    conn.wifi = { radio: ev.radio, adapter: ev.adapter, access: ev.access, connected: ev.connected || '', list: asList(ev.list) };
+    conn.wifiBusy = null;
+  } else if (ev.type === 'wifiResult') {
+    conn.wifiBusy = null;
+    const why = { InvalidCredential: 'Mot de passe incorrect', Timeout: 'Pas de réponse du réseau', NetworkNotAvailable: 'Réseau introuvable', AccessRevoked: 'Accès refusé par Windows' };
+    conn.wifiMsg = ev.ok ? null : { ssid: ev.ssid, text: why[ev.status] || ('Connexion impossible (' + ev.status + ')') };
+    log('[connexions] Wi-Fi', ev.ssid, ':', ev.ok ? 'connecté' : ev.status);
+  } else if (ev.type === 'bt') {
+    conn.bt = { radio: ev.radio, list: asList(ev.list) };
+    cc.bt = ev.radio;
+    conn.btBusy = null;
+  } else if (ev.type === 'btResult') {
+    if (!ev.ok) conn.btMsg = { name: ev.name, text: ev.on ? 'Connexion impossible : l\'appareil est-il allumé et à portée ?' : 'Déconnexion impossible' };
+  } else if (ev.type === 'hotspot') {
+    conn.hotspot = ev;
+    conn.hotspotBusy = false;
+  } else if (ev.type === 'hotspotError') {
+    conn.hotspotMsg = 'Impossible : ' + ev.message;
+    conn.hotspotBusy = false;
+  } else if (ev.type === 'error') log('[connexions] erreur :', ev.message);
+  sendCC();
+}
+
 // ---------- Centre de contrôle ----------
 function ccData() {
-  const m = side.media;
-  const music = m && m.active && (m.title || m.artist)
-    ? { title: m.title, artist: (m.artist || '').replace(/\s*-\s*Topic$/i, ''), playing: m.status === 'Playing', thumb: side.thumb }
-    : null;
-  return { sys, cc, music, timer: side.timer && side.timer.visible ? side.timer : null };
+  return { sys, cc, net: conn, timer: side.timer && side.timer.visible ? side.timer : null };
 }
 function sendCC() { if (ccWin && !ccWin.isDestroyed()) ccWin.webContents.send('cc:data', ccData()); }
 
@@ -1031,7 +1078,7 @@ function openCC() {
   if (!win) return;
   closeOverflow();
   closeLauncher();
-  const W = 340, H = 452;
+  const W = 360, H = 500;
   const db = win.getBounds();
   const wa = screen.getPrimaryDisplay().bounds;
   const x = Math.round(Math.min(db.x + db.width - W, wa.x + wa.width - W - 8));
@@ -1047,13 +1094,19 @@ function openCC() {
   ccWin.on('blur', closeCC);
   ccWin.on('closed', () => { ccWin = null; });
   send({ cmd: 'ccinfo' });
+  netSend({ cmd: 'state' });
 }
 function closeCC() {
   if (ccWin && !ccWin.isDestroyed()) ccWin.close();
   ccWin = null;
+  conn.wifiMsg = null; conn.btMsg = null; conn.hotspotMsg = null;
+  stopNetSoon();
 }
 
-const SETTINGS_URI = { wifi: 'ms-availablenetworks:', settings: 'ms-settings:', bluetooth: 'ms-settings:bluetooth', sound: 'ms-settings:sound' };
+const SETTINGS_URI = {
+  wifi: 'ms-settings:network-wifi', settings: 'ms-settings:', bluetooth: 'ms-settings:bluetooth', sound: 'ms-settings:sound',
+  hotspot: 'ms-settings:network-mobilehotspot', location: 'ms-settings:privacy-location', btadd: 'ms-settings:connecteddevices'
+};
 ipcMain.on('cc:action', (_e, a) => {
   if (!a) return;
   switch (a.type) {
@@ -1061,7 +1114,27 @@ ipcMain.on('cc:action', (_e, a) => {
     case 'volume': send({ cmd: 'volume', level: Math.round(a.level) }); break;
     case 'mute': send({ cmd: 'volume', mute: true }); break;
     case 'brightness': send({ cmd: 'brightness', level: Math.round(a.level) }); cc.brightness = Math.round(a.level); break;
-    case 'bluetooth': send({ cmd: 'bluetooth', on: cc.bt !== 'on' }); break;
+    case 'bluetooth': netSend({ cmd: 'btRadio', on: cc.bt !== 'on' }); cc.bt = cc.bt === 'on' ? 'off' : 'on'; sendCC(); break;
+    // Wi-Fi
+    case 'wifiScan': conn.wifiBusy = 'scan'; sendCC(); netSend({ cmd: 'wifiScan' }); break;
+    case 'wifiRadio': conn.wifiBusy = 'scan'; cc.wifi = a.on ? 'on' : 'off'; sendCC(); netSend({ cmd: 'wifiRadio', on: !!a.on }); break;
+    case 'wifiConnect':
+      if (typeof a.ssid !== 'string') break;
+      conn.wifiBusy = a.ssid; conn.wifiMsg = null; sendCC();
+      netSend({ cmd: 'wifiConnect', ssid: a.ssid, password: typeof a.password === 'string' ? a.password : '' });
+      break;
+    case 'wifiDisconnect': conn.wifiBusy = 'scan'; sendCC(); netSend({ cmd: 'wifiDisconnect' }); break;
+    // Bluetooth
+    case 'btList': netSend({ cmd: 'btList' }); break;
+    case 'btConnect':
+      if (typeof a.name !== 'string') break;
+      conn.btBusy = a.name; conn.btMsg = null; sendCC();
+      netSend({ cmd: 'btConnect', name: a.name, on: !!a.on });
+      break;
+    // Point d'accès mobile
+    case 'hotspot': conn.hotspotBusy = true; conn.hotspotMsg = null; sendCC(); netSend({ cmd: 'hotspot', on: !!a.on }); break;
+    case 'hotspotState': netSend({ cmd: 'hotspotState' }); break;
+    case 'copy': if (typeof a.text === 'string') require('electron').clipboard.writeText(a.text); break;
     case 'capture': closeCC(); setTimeout(() => send({ cmd: 'keys', vks: [0x5B, 0x10, 0x53] }), 250); break;   // Windows + Maj + S
     case 'media': if (onMediaCmd) onMediaCmd(a.cmd); break;
     case 'timer': if (onTimerCmd) onTimerCmd(a.cmd); break;

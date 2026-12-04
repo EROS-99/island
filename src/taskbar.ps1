@@ -449,6 +449,8 @@ namespace IslandDock {
     [DllImport("dwmapi.dll")] static extern int DwmQueryThumbnailSourceSize(IntPtr thumb, out SZ s);
     [DllImport("dwmapi.dll")] static extern int DwmExtendFrameIntoClientArea(IntPtr h, ref MARGINS m);
     [DllImport("dwmapi.dll")] static extern int DwmFlush();
+    [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint p);
+    [DllImport("winmm.dll")] static extern uint timeEndPeriod(uint p);
 
     const string CLS = "IslandDockUi";
     const uint EX = 0x08000000 | 0x80 | 0x8;     // pas d'activation · pas dans la barre · toujours au-dessus
@@ -637,59 +639,90 @@ namespace IslandDock {
 
     // L'animation : la fenêtre découpée en bandes horizontales, chacune déformée vers l'icône
     static void Animate(IntPtr src, R w, R icon, bool reverse, Action beforeEnd) {
-      R u;
-      u.l = Math.Min(w.l, icon.l) - 4; u.t = Math.Min(w.t, icon.t) - 4;
-      u.r = Math.Max(w.r, icon.r) + 4; u.b = Math.Max(w.b, icon.b) + 4;
-      IntPtr ov = NewOverlay(u.l, u.t, u.r - u.l, u.b - u.t);
-      if (ov == IntPtr.Zero) { if (beforeEnd != null) beforeEnd(); return; }
-      const int N = 36;
-      var th = new IntPtr[N];
+      var cur = System.Threading.Thread.CurrentThread;
+      var prio = cur.Priority;
+      IntPtr ov = IntPtr.Zero;
+      IntPtr[] th = null;
+      timeBeginPeriod(1);
       try {
-        for (int i = 0; i < N; i++) if (DwmRegisterThumbnail(ov, src, out th[i]) != 0) return;
-        SZ sz; DwmQueryThumbnailSourceSize(th[0], out sz);
+        cur.Priority = System.Threading.ThreadPriority.Highest;      // pas d'image sautée
+        // Taille réelle de la vignette (bordures invisibles de Windows comprises) : on part
+        // exactement de la fenêtre telle qu'elle était, sans petit saut au début
+        IntPtr probeWin = NewOverlay(-32000, -32000, 1, 1);
+        if (probeWin == IntPtr.Zero) return;
+        IntPtr probe;
+        SZ sz = new SZ();
+        if (DwmRegisterThumbnail(probeWin, src, out probe) == 0) { DwmQueryThumbnailSourceSize(probe, out sz); DwmUnregisterThumbnail(probe); }
+        DestroyWindow(probeWin);
         if (sz.cx <= 0 || sz.cy <= 0) return;
-        Frame(th, sz, w, icon, u, reverse ? 1 : 0);
+        int dx = sz.cx - (w.r - w.l), dy = sz.cy - (w.b - w.t);
+        if (Math.Abs(dx) <= 40 && Math.Abs(dy) <= 40) { w.l -= dx / 2; w.r = w.l + sz.cx; w.t -= dy / 2; w.b = w.t + sz.cy; }
+
+        R u;
+        u.l = Math.Min(w.l, icon.l) - 4; u.t = Math.Min(w.t, icon.t) - 4;
+        u.r = Math.Max(w.r, icon.r) + 4; u.b = Math.Max(w.b, icon.b) + 4;
+        ov = NewOverlay(u.l, u.t, u.r - u.l, u.b - u.t);
+        if (ov == IntPtr.Zero) return;
+        // Plus la fenêtre est haute, plus il y a de bandes : la courbe reste lisse
+        int N = Math.Max(28, Math.Min(72, (w.b - w.t) / 14));
+        th = new IntPtr[N];
+        for (int i = 0; i < N; i++) if (DwmRegisterThumbnail(ov, src, out th[i]) != 0) return;
+        var last = new R[N];
+        var vis = new int[N];
+        for (int i = 0; i < N; i++) vis[i] = -1;
+        Frame(th, sz, w, icon, u, reverse ? 1 : 0, last, vis);
         Front(ov);
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        double dur = reverse ? 360 : 430;
+        double dur = reverse ? 380 : 460;
         while (true) {
-          double p = Math.Min(1, sw.ElapsedMilliseconds / dur);
-          Frame(th, sz, w, icon, u, reverse ? 1 - p : p);
-          DwmFlush();
+          double p = Math.Min(1, sw.Elapsed.TotalMilliseconds / dur);
+          Frame(th, sz, w, icon, u, reverse ? 1 - p : p, last, vis);
+          DwmFlush();                                                   // une image par rafraîchissement de l'écran
           if (p >= 1) break;
         }
         if (beforeEnd != null) { beforeEnd(); beforeEnd = null; DwmFlush(); }
       } finally {
         if (beforeEnd != null) beforeEnd();
-        foreach (var t in th) if (t != IntPtr.Zero) DwmUnregisterThumbnail(t);
-        DestroyWindow(ov);
+        if (th != null) foreach (var t in th) if (t != IntPtr.Zero) DwmUnregisterThumbnail(t);
+        if (ov != IntPtr.Zero) DestroyWindow(ov);
+        cur.Priority = prio;
+        timeEndPeriod(1);
       }
     }
+    // Courbe douce au départ et à l'arrivée
+    static double Smoother(double x) { x = Cl(x); return x * x * x * (x * (x * 6 - 15) + 10); }
     // t = 0 : la fenêtre ; t = 1 : aspirée dans l'icône
-    static void Frame(IntPtr[] th, SZ sz, R w, R ic, R u, double t) {
+    static void Frame(IntPtr[] th, SZ sz, R w, R ic, R u, double t, R[] last, int[] vis) {
       int N = th.Length;
       double H = w.b - w.t;
       double icx = (ic.l + ic.r) / 2.0, icw = Math.Max(6, (ic.r - ic.l) * 0.6), ict = ic.t + (ic.b - ic.t) * 0.4;
-      double bend = Sm(t / 0.45);                 // 1er temps : le bas se resserre vers l'icône
-      double slide = Cl((t - 0.18) / 0.82);       // 2e temps : la fenêtre glisse dedans
+      double bend = Smoother(t / 0.5);            // 1er temps : le bas se resserre vers l'icône
+      double slide = Cl((t - 0.15) / 0.85);       // 2e temps : la fenêtre glisse dedans
       double span = ict - w.t;
+      byte op = (byte)Math.Round(255 * (1 - 0.75 * Smoother((t - 0.8) / 0.2)));
       for (int i = 0; i < N; i++) {
         double v0 = (double)i / N, v1 = (double)(i + 1) / N;
-        double y0 = Lerp(w.t + v0 * H, ict, Math.Pow(Cl(slide * 1.45 - (1 - v0) * 0.45), 2));
-        double y1 = Lerp(w.t + v1 * H, ict, Math.Pow(Cl(slide * 1.45 - (1 - v1) * 0.45), 2));
+        // le bas de la fenêtre part en premier, le haut suit
+        double y0 = Lerp(w.t + v0 * H, ict, Smoother(slide * 1.5 - (1 - v0) * 0.5));
+        double y1 = Lerp(w.t + v1 * H, ict, Smoother(slide * 1.5 - (1 - v1) * 0.5));
         double ym = (y0 + y1) / 2;
         double k = Math.Abs(span) > 1 ? Sm((ym - w.t) / span) : 1;
         double f = Cl(bend * k + slide * slide * (1 - k));
         double l = Lerp(w.l, icx - icw / 2, f), r = Lerp(w.r, icx + icw / 2, f);
+        int show = (r - l >= 1 && y1 - y0 > 0.15) ? 1 : 0;
+        var d = new R();
+        d.l = (int)Math.Round(l - u.l); d.r = (int)Math.Round(r - u.l);
+        d.t = (int)Math.Floor(y0 - u.t); d.b = Math.Max(d.t + 1, (int)Math.Ceiling(y1 - u.t));
+        // Rien n'a bougé pour cette bande : on ne dérange pas Windows
+        if (vis[i] == show && last[i].l == d.l && last[i].r == d.r && last[i].t == d.t && last[i].b == d.b && op == 255) continue;
+        vis[i] = show; last[i] = d;
         var p = new TP();
         p.flags = 1 | 2 | 4 | 8 | 0x10;
         p.src.l = 0; p.src.r = sz.cx;
         p.src.t = (int)Math.Round(v0 * sz.cy); p.src.b = Math.Max(p.src.t + 1, (int)Math.Round(v1 * sz.cy));
-        int dt = (int)Math.Floor(y0 - u.t), db = (int)Math.Ceiling(y1 - u.t);
-        p.dst.l = (int)Math.Round(l - u.l); p.dst.r = (int)Math.Round(r - u.l);
-        p.dst.t = dt; p.dst.b = Math.Max(dt + 1, db);
-        p.opacity = (byte)Math.Round(255 * (1 - 0.7 * Sm((t - 0.82) / 0.18)));
-        p.visible = (r - l >= 1 && y1 - y0 > 0.15) ? 1 : 0;
+        p.dst = d;
+        p.opacity = op;
+        p.visible = show;
         p.clientOnly = 0;
         DwmUpdateThumbnailProperties(th[i], ref p);
       }
