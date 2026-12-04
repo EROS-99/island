@@ -339,6 +339,42 @@ namespace IslandDock {
       DpiBack(old);
       return SetWorkArea(l, t, rr, bottom);
     }
+    // AppBar v2 : réserve exactement `heightPx` pixels réels en bas de l'écran où se trouve le dock.
+    // Les mesures viennent de Windows (moniteur du dock, en pixels réels, mise à l'échelle comprise).
+    [StructLayout(LayoutKind.Sequential)] struct MONITORINFO { public int cbSize; public RECT rcMonitor, rcWork; public uint dwFlags; }
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, uint flags);
+    [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr m, ref MONITORINFO mi);
+    public static string Monitor(long hwnd) {
+      IntPtr old = DpiAware();
+      var mi = new MONITORINFO(); mi.cbSize = Marshal.SizeOf(mi);
+      GetMonitorInfo(MonitorFromWindow(new IntPtr(hwnd), 1), ref mi);
+      DpiBack(old);
+      return mi.rcMonitor.l + "," + mi.rcMonitor.t + "," + mi.rcMonitor.r + "," + mi.rcMonitor.b + "|" + mi.rcWork.l + "," + mi.rcWork.t + "," + mi.rcWork.r + "," + mi.rcWork.b;
+    }
+    public static string AppBarSet2(long hwnd, int heightPx) {
+      IntPtr old = DpiAware();
+      var d = new APPBARDATA(); d.cbSize = Marshal.SizeOf(d);
+      d.hWnd = new IntPtr(hwnd); d.uCallbackMessage = 0x8001;
+      SHAppBarMessage(1, ref d);                              // ABM_REMOVE (repart de zéro, jamais de doublon)
+      SHAppBarMessage(0, ref d);                              // ABM_NEW
+      var mi = new MONITORINFO(); mi.cbSize = Marshal.SizeOf(mi);
+      GetMonitorInfo(MonitorFromWindow(d.hWnd, 1), ref mi);
+      d.uEdge = 3;                                            // ABE_BOTTOM
+      d.rc = mi.rcMonitor; d.rc.t = mi.rcMonitor.b - heightPx;
+      SHAppBarMessage(2, ref d);                              // ABM_QUERYPOS
+      d.rc.t = d.rc.b - heightPx;
+      SHAppBarMessage(3, ref d);                              // ABM_SETPOS
+      var after = new MONITORINFO(); after.cbSize = Marshal.SizeOf(after);
+      GetMonitorInfo(MonitorFromWindow(d.hWnd, 1), ref after);
+      DpiBack(old);
+      return "écran " + mi.rcMonitor.l + "," + mi.rcMonitor.t + "," + mi.rcMonitor.r + "," + mi.rcMonitor.b +
+             " · réservé " + heightPx + " px · zone de travail " + after.rcWork.l + "," + after.rcWork.t + "," + after.rcWork.r + "," + after.rcWork.b;
+    }
+    public static void AppBarRemoveAware(long hwnd) {
+      IntPtr old = DpiAware();
+      AppBarRemove(hwnd);
+      DpiBack(old);
+    }
     public static void AppBarRemove(long hwnd) {
       var d = new APPBARDATA(); d.cbSize = Marshal.SizeOf(d);
       d.hWnd = new IntPtr(hwnd);
@@ -501,7 +537,7 @@ $peekStart = [DateTime]::MinValue
 $sentIcons = @{}
 $appBar = 0                # fenêtre du dock déclarée comme barre (0 = aucune)
 function Remove-AppBar {
-  if ($script:appBar) { [IslandDock.Native]::AppBarRemove($script:appBar); $script:appBar = 0 }
+  if ($script:appBar) { [IslandDock.Native]::AppBarRemoveAware($script:appBar); $script:appBar = 0 }
 }
 function End-Peek {
   if (-not $script:peeking) { return }
@@ -641,8 +677,19 @@ try {
               'signout'  { Start-Process shutdown.exe -ArgumentList '/l' }
             }
           }
+          'appbar2'  {
+            if ($c.on) {
+              if ($appBar -and $appBar -ne [long]$c.hwnd) { Remove-AppBar }
+              $appBar = [long]$c.hwnd
+              $res = [IslandDock.Native]::AppBarSet2($appBar, [int]$c.height)
+              Write-Json @{ type = 'appbar'; on = $true; result = $res }
+            } else { Remove-AppBar; Write-Json @{ type = 'appbar'; on = $false } }
+          }
+          'appbarclean' {
+            # Réservations laissées par une session précédente d'Island (fermeture forcée…)
+            foreach ($h in @($c.hwnds)) { if ($h) { [IslandDock.Native]::AppBarRemoveAware([long]$h) } }
+          }
           'workarea' {
-            Remove-AppBar      # ancienne méthode (versions précédentes) : on la retire
             $r = $c.rect
             $script:waRect = $r
             if ($c.on) { $res = [IslandDock.Native]::SetWorkArea([int]$r.l, [int]$r.t, [int]$r.r, [int]$r.b) }

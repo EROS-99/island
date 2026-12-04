@@ -268,48 +268,64 @@ function hwndOf(w) {
   const buf = w.getNativeWindowHandle();
   return buf.length >= 8 ? Number(buf.readBigUInt64LE(0)) : buf.readUInt32LE(0);
 }
-// Zone de travail = écran principal moins la hauteur du dock, calculée en pixels réels
-// (mise à l'échelle 125 %, 150 %… comprise). Réglée directement : rien ne s'empile.
+// Place du dock en bas de l'écran : les fenêtres agrandies s'arrêtent juste au-dessus.
+// On s'inscrit auprès de Windows comme une barre des tâches (« AppBar ») sur l'écran du dock,
+// avec ses vraies mesures en pixels (mise à l'échelle 100 %, 125 %, 150 %… comprise).
 let reservedDip = 0;        // hauteur réservée en bas (en points d'écran), 0 = rien
-function screenRect() {
-  const d = screen.getPrimaryDisplay();
+const appbarFile = () => path.join(app.getPath('userData'), 'appbar.json');
+function dockDisplay() { return win && !win.isDestroyed() ? screen.getDisplayMatching(win.getBounds()) : screen.getPrimaryDisplay(); }
+function physRect(d) {
   const s = d.scaleFactor || 1;
-  return { d, s, rect: { l: Math.round(d.bounds.x * s), t: Math.round(d.bounds.y * s), r: Math.round((d.bounds.x + d.bounds.width) * s), b: Math.round((d.bounds.y + d.bounds.height) * s) } };
+  return { l: Math.round(d.bounds.x * s), t: Math.round(d.bounds.y * s), r: Math.round((d.bounds.x + d.bounds.width) * s), b: Math.round((d.bounds.y + d.bounds.height) * s) };
 }
 function reserveSpace(heightDip) {
   if (!win || win.isDestroyed()) return;
   const on = settings.get('dock.replace') && settings.get('dock.reserve') && heightDip > 0;
+  const d = dockDisplay();
+  const s = d.scaleFactor || 1;
   // Garde-fou : jamais plus de 20 % de l'écran
-  const { d, s, rect } = screenRect();
   const dip = on ? Math.min(Math.round(heightDip), Math.round(d.bounds.height * 0.2)) : 0;
-  const key = on ? `${JSON.stringify(rect)}:${dip}` : 'off';
+  const px = Math.ceil(dip * s);
+  const key = on ? `${hwndOf(win)}:${d.id}:${s}:${px}` : 'off';
   if (key === reservedFor) return;
   reservedFor = key;
   reservedDip = dip;
   if (on) {
-    const px = Math.ceil(dip * s);
-    send({ cmd: 'workarea', on: true, rect: { ...rect, b: rect.b - px } });
-    log(`[dock] espace réservé en bas : ${dip} pt (${px} px) · écran ${d.bounds.width}×${d.bounds.height} pt, échelle ${Math.round(s * 100)} %`);
-  } else send({ cmd: 'workarea', on: false, rect });
+    send({ cmd: 'appbar2', on: true, hwnd: hwndOf(win), height: px });
+    // On note la fenêtre inscrite : si Island est fermé de force, on l'efface au prochain démarrage
+    try {
+      const list = new Set(JSON.parse(fs.readFileSync(appbarFile(), 'utf8') || '[]'));
+      list.add(hwndOf(win));
+      fs.writeFileSync(appbarFile(), JSON.stringify([...list].slice(-10)));
+    } catch { try { fs.writeFileSync(appbarFile(), JSON.stringify([hwndOf(win)])); } catch { } }
+    log(`[dock] place réservée : ${dip} pt = ${px} px · écran ${d.bounds.width}×${d.bounds.height} pt, échelle ${Math.round(s * 100)} %`);
+  } else send({ cmd: 'appbar2', on: false });
 }
-// Vérification régulière : si Windows a changé la zone de travail (ou si une ancienne version
-// avait réservé trop de place), on la remet à la bonne taille.
+// Au démarrage : efface les inscriptions laissées par une session précédente
+function cleanOldAppBars() {
+  let list = [];
+  try { list = JSON.parse(fs.readFileSync(appbarFile(), 'utf8') || '[]'); } catch { }
+  const mine = win && !win.isDestroyed() ? hwndOf(win) : 0;
+  const old = list.filter((h) => h && h !== mine);
+  if (old.length) { send({ cmd: 'appbarclean', hwnds: old }); log('[dock] anciennes réservations effacées :', old.length); }
+  try { fs.writeFileSync(appbarFile(), JSON.stringify(mine ? [mine] : [])); } catch { }
+}
+// Vérification régulière : la zone de travail doit finir pile au-dessus du dock.
+// 1er essai : on se réinscrit. Si Windows ne suit toujours pas, on règle la zone directement.
 let lastFix = 0, fixes = 0;
 function checkWorkArea() {
   if (!win || win.isDestroyed() || !reservedDip || Date.now() - lastFix < 2500) return;
-  // Si Windows refuse sans cesse, on arrête d'insister (et on réessaie dans 5 min)
-  if (fixes >= 5) { if (Date.now() - lastFix > 5 * 60 * 1000) fixes = 0; else return; }
-  const d = screen.getPrimaryDisplay();
+  if (fixes >= 6) { if (Date.now() - lastFix > 5 * 60 * 1000) fixes = 0; else return; }
+  const d = dockDisplay();
   const want = d.bounds.y + d.bounds.height - reservedDip;
   const got = d.workArea.y + d.workArea.height;
   if (Math.abs(got - want) <= 3 && d.workArea.y === d.bounds.y) { fixes = 0; return; }
-  {
-    lastFix = Date.now();
-    fixes++;
-    log(`[dock] zone de travail incorrecte (bas à ${got} au lieu de ${want}) : corrigée`);
-    reservedFor = '';
-    reserveSpace(reservedDip);
-  }
+  lastFix = Date.now();
+  fixes++;
+  log(`[dock] zone de travail : bas à ${got} pt au lieu de ${want} pt (${got > want ? 'les fenêtres passent sous le dock' : 'trop de place réservée'}) : correction ${fixes}`);
+  if (fixes === 1) { reservedFor = ''; reserveSpace(reservedDip); return; }
+  const r = physRect(d);
+  send({ cmd: 'workarea', on: true, rect: { ...r, b: r.b - Math.ceil(reservedDip * (d.scaleFactor || 1)) } });
 }
 
 let guardTimer = null;
@@ -378,6 +394,7 @@ function onBridgeEvent(ev) {
       if (settings.get('dock.replace')) send({ cmd: 'replace', on: true });
       send({ cmd: 'winkey', on: !!settings.get('dock.winKey') });
       reservedFor = '';
+      cleanOldAppBars();
       if (lastDockHeight) setTimeout(() => reserveSpace(lastDockHeight), 500);
       shellIcons.clear();
       push();
@@ -428,7 +445,9 @@ function onBridgeEvent(ev) {
     } else if (ev.type === 'icon') {
       if (ev.png) { windowIcons.set(norm(ev.exe), 'data:image/png;base64,' + ev.png); push(); }
     } else if (ev.type === 'workarea') {
-      log('[dock] zone de travail', ev.on ? 'réglée' : 'remise à la normale', '(pixels :', ev.result + ')');
+      log('[dock] zone de travail', ev.on ? 'réglée directement' : 'remise à la normale', '(pixels :', ev.result + ')');
+    } else if (ev.type === 'appbar') {
+      if (ev.on) log('[dock] Windows :', ev.result);
     } else if (ev.type === 'error') log('[dock] erreur :', ev.message);
   }
 }
