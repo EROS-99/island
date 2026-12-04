@@ -1,5 +1,5 @@
 // Processus principal : crée la fenêtre transparente en haut de l'écran
-const { app, BrowserWindow, screen, ipcMain, Tray, Menu, nativeImage, shell, dialog } = require('electron');
+const { app, BrowserWindow, screen, ipcMain, Tray, Menu, nativeImage, shell, dialog, powerMonitor, Notification } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { MediaBridge } = require('./media');
@@ -178,13 +178,30 @@ function setupUpdates() {
     log('[maj] version', i.version, 'prête');
     refreshTray();
     if (win && !win.isDestroyed()) win.webContents.send('update:ready', i.version);
+    try {
+      new Notification({ title: `Island ${i.version} est prête`,
+        body: 'Elle s\'installera toute seule dès que tu ne touches plus au PC pendant 2 minutes (ou clique ici pour l\'installer maintenant).',
+        icon: path.join(__dirname, '..', 'assets', 'icon256.png') })
+        .on('click', () => module.exports.installUpdate()).show();
+    } catch { }
+    // Island ne se quitte presque jamais (il démarre avec Windows) : on n'attend pas qu'il soit fermé.
+    // Juste après le démarrage, on installe tout de suite ; sinon, dès que le PC est inactif 2 min.
+    if (process.uptime() < 180) { log('[maj] installation au démarrage'); setTimeout(() => module.exports.installUpdate(), 4000); return; }
+    clearInterval(idleTimer);
+    idleTimer = setInterval(() => {
+      let idle = 0;
+      try { idle = powerMonitor.getSystemIdleTime(); } catch { }
+      if (idle >= 120) { clearInterval(idleTimer); log('[maj] PC inactif : installation de', i.version); module.exports.installUpdate(); }
+    }, 30 * 1000);
   });
+  let idleTimer = null;
 
   const check = () => autoUpdater.checkForUpdates().catch((e) => log('[maj] vérification impossible :', e.message));
   setTimeout(check, 15 * 1000);                 // peu après le démarrage
-  setInterval(check, 6 * 60 * 60 * 1000);       // puis toutes les 6 heures
+  setInterval(check, 3 * 60 * 60 * 1000);       // puis toutes les 3 heures
   module.exports.checkUpdates = check;
-  module.exports.installUpdate = () => autoUpdater.quitAndInstall(false, true);
+  // Installation silencieuse puis relance automatique d'Island
+  module.exports.installUpdate = () => { try { autoUpdater.quitAndInstall(true, true); } catch (e) { log('[maj] installation impossible :', e.message); } };
 }
 
 // ---------- Lancement au démarrage de Windows ----------

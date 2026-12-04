@@ -268,15 +268,48 @@ function hwndOf(w) {
   const buf = w.getNativeWindowHandle();
   return buf.length >= 8 ? Number(buf.readBigUInt64LE(0)) : buf.readUInt32LE(0);
 }
+// Zone de travail = écran principal moins la hauteur du dock, calculée en pixels réels
+// (mise à l'échelle 125 %, 150 %… comprise). Réglée directement : rien ne s'empile.
+let reservedDip = 0;        // hauteur réservée en bas (en points d'écran), 0 = rien
+function screenRect() {
+  const d = screen.getPrimaryDisplay();
+  const s = d.scaleFactor || 1;
+  return { d, s, rect: { l: Math.round(d.bounds.x * s), t: Math.round(d.bounds.y * s), r: Math.round((d.bounds.x + d.bounds.width) * s), b: Math.round((d.bounds.y + d.bounds.height) * s) } };
+}
 function reserveSpace(heightDip) {
   if (!win || win.isDestroyed()) return;
-  const on = settings.get('dock.replace') && settings.get('dock.reserve');
-  const scale = screen.getPrimaryDisplay().scaleFactor || 1;
-  const height = Math.ceil(heightDip * scale);             // en pixels réels de l'écran, au pixel près
-  const key = on ? `${hwndOf(win)}:${height}` : 'off';
+  const on = settings.get('dock.replace') && settings.get('dock.reserve') && heightDip > 0;
+  // Garde-fou : jamais plus de 20 % de l'écran
+  const { d, s, rect } = screenRect();
+  const dip = on ? Math.min(Math.round(heightDip), Math.round(d.bounds.height * 0.2)) : 0;
+  const key = on ? `${JSON.stringify(rect)}:${dip}` : 'off';
   if (key === reservedFor) return;
   reservedFor = key;
-  send(on ? { cmd: 'appbar', on: true, hwnd: hwndOf(win), height } : { cmd: 'appbar', on: false });
+  reservedDip = dip;
+  if (on) {
+    const px = Math.ceil(dip * s);
+    send({ cmd: 'workarea', on: true, rect: { ...rect, b: rect.b - px } });
+    log(`[dock] espace réservé en bas : ${dip} pt (${px} px) · écran ${d.bounds.width}×${d.bounds.height} pt, échelle ${Math.round(s * 100)} %`);
+  } else send({ cmd: 'workarea', on: false, rect });
+}
+// Vérification régulière : si Windows a changé la zone de travail (ou si une ancienne version
+// avait réservé trop de place), on la remet à la bonne taille.
+let lastFix = 0, fixes = 0;
+function checkWorkArea() {
+  if (!win || win.isDestroyed() || !reservedDip || Date.now() - lastFix < 2500) return;
+  // Si Windows refuse sans cesse, on arrête d'insister (et on réessaie dans 5 min)
+  if (fixes >= 5) { if (Date.now() - lastFix > 5 * 60 * 1000) fixes = 0; else return; }
+  const d = screen.getPrimaryDisplay();
+  const want = d.bounds.y + d.bounds.height - reservedDip;
+  const got = d.workArea.y + d.workArea.height;
+  if (Math.abs(got - want) <= 3 && d.workArea.y === d.bounds.y) { fixes = 0; return; }
+  {
+    lastFix = Date.now();
+    fixes++;
+    log(`[dock] zone de travail incorrecte (bas à ${got} au lieu de ${want}) : corrigée`);
+    reservedFor = '';
+    reserveSpace(reservedDip);
+  }
 }
 
 let guardTimer = null;
@@ -394,6 +427,8 @@ function onBridgeEvent(ev) {
       if (ev.png) push();
     } else if (ev.type === 'icon') {
       if (ev.png) { windowIcons.set(norm(ev.exe), 'data:image/png;base64,' + ev.png); push(); }
+    } else if (ev.type === 'workarea') {
+      log('[dock] zone de travail', ev.on ? 'réglée' : 'remise à la normale', '(pixels :', ev.result + ')');
     } else if (ev.type === 'error') log('[dock] erreur :', ev.message);
   }
 }
@@ -888,10 +923,12 @@ function disable() {
   closeCC();
   if (sideWin && !sideWin.isDestroyed()) sideWin.close();
   sideWin = null;
-  stopBridge();
+  stopBridge();          // le script remet la barre Windows et la zone de travail comme avant
   if (win && !win.isDestroyed()) win.close();
   win = null;
   lastBounds = '';
+  reservedFor = '';
+  reservedDip = 0;
 }
 
 function init(s, logger) {
@@ -903,12 +940,18 @@ function init(s, logger) {
   seedStartPins();
   refreshWeather();
   if (settings.get('dock.enabled')) enable();
+  setInterval(checkWorkArea, 4000);
+  screen.on('display-metrics-changed', () => {
+    if (!win || win.isDestroyed()) return;
+    lastBounds = '';
+    place();
+    setTimeout(checkWorkArea, 1500);
+  });
 
   settings.onChange((key, value) => {
     if (key === 'dock.enabled') value ? enable() : disable();
     if (!settings.get('dock.enabled')) return;
     if (key === 'dock.style') {
-      send({ cmd: 'appbar', on: false });
       reservedFor = '';
       if (win) { win.destroy(); win = null; lastBounds = ''; }
       createWindow();

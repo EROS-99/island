@@ -308,6 +308,37 @@ namespace IslandDock {
       d.rc.t = d.rc.b - height;
       SHAppBarMessage(3, ref d);                              // ABM_SETPOS
     }
+    // Zone de travail (là où les fenêtres agrandies s'arrêtent) réglée directement, en pixels réels.
+    // Contrairement à une « AppBar », rien ne reste réservé ni ne s'empile si Island est fermé de force.
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")] static extern bool SPI(uint a, uint b, ref RECT r, uint f);
+    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr ctx);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+    static IntPtr DpiAware() { try { return SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch { return IntPtr.Zero; } }   // PER_MONITOR_AWARE_V2
+    static void DpiBack(IntPtr old) { try { if (old != IntPtr.Zero) SetThreadDpiAwarenessContext(old); } catch { } }
+    public static string WorkArea() {
+      IntPtr old = DpiAware();
+      var r = new RECT(); SPI(0x30, 0, ref r, 0);                     // SPI_GETWORKAREA
+      DpiBack(old);
+      return r.l + "," + r.t + "," + r.r + "," + r.b;
+    }
+    public static string SetWorkArea(int l, int t, int rr, int b) {
+      IntPtr old = DpiAware();
+      var r = new RECT(); r.l = l; r.t = t; r.r = rr; r.b = b;
+      SPI(0x2F, 0, ref r, 2);                                          // SPI_SETWORKAREA + prévenir les fenêtres
+      var cur = new RECT(); SPI(0x30, 0, ref cur, 0);
+      DpiBack(old);
+      return cur.l + "," + cur.t + "," + cur.r + "," + cur.b;
+    }
+    // Remet la zone de travail normale : tout l'écran, moins la barre Windows si elle est visible en bas
+    public static string ResetWorkArea(int l, int t, int rr, int b) {
+      IntPtr old = DpiAware();
+      IntPtr tray = FindWindow("Shell_TrayWnd", null);
+      RECT tr;
+      int bottom = b;
+      if (tray != IntPtr.Zero && IsWindowVisible(tray) && GetAutoHide() == 0 && GetWindowRect(tray, out tr) && tr.t > t + (b - t) / 2) bottom = tr.t;
+      DpiBack(old);
+      return SetWorkArea(l, t, rr, bottom);
+    }
     public static void AppBarRemove(long hwnd) {
       var d = new APPBARDATA(); d.cbSize = Marshal.SizeOf(d);
       d.hWnd = new IntPtr(hwnd);
@@ -486,6 +517,12 @@ function Restore-Taskbar {
   $script:replace = $false
   [IslandDock.Native]::ShowTray($true)
   if ($script:weChanged) { [IslandDock.Native]::SetAutoHide($script:origAutoHide); $script:weChanged = $false }
+  # Zone de travail remise à la normale (tout l'écran moins la barre Windows)
+  if ($script:waRect) {
+    $r = $script:waRect; $script:waRect = $null
+    Start-Sleep -Milliseconds 300
+    [void][IslandDock.Native]::ResetWorkArea([int]$r.l, [int]$r.t, [int]$r.r, [int]$r.b)
+  }
 }
 
 $stdin = New-Object System.IO.StreamReader([Console]::OpenStandardInput())
@@ -603,6 +640,14 @@ try {
               'shutdown' { Start-Process shutdown.exe -ArgumentList '/s', '/t', '0' }
               'signout'  { Start-Process shutdown.exe -ArgumentList '/l' }
             }
+          }
+          'workarea' {
+            Remove-AppBar      # ancienne méthode (versions précédentes) : on la retire
+            $r = $c.rect
+            $script:waRect = $r
+            if ($c.on) { $res = [IslandDock.Native]::SetWorkArea([int]$r.l, [int]$r.t, [int]$r.r, [int]$r.b) }
+            else { $res = [IslandDock.Native]::ResetWorkArea([int]$r.l, [int]$r.t, [int]$r.r, [int]$r.b) }
+            Write-Json @{ type = 'workarea'; on = [bool]$c.on; result = $res }
           }
           'appbar'   {
             if ($c.on) {
