@@ -375,6 +375,13 @@ namespace IslandDock {
       AppBarRemove(hwnd);
       DpiBack(old);
     }
+    // Économie d'énergie (économiseur de batterie) activée ?
+    [StructLayout(LayoutKind.Sequential)] struct SPS { public byte ac, flag, percent, saver; public int life, full; }
+    [DllImport("kernel32.dll")] static extern bool GetSystemPowerStatus(out SPS s);
+    public static int Saver() { SPS s; if (!GetSystemPowerStatus(out s)) return -1; return s.saver == 1 ? 1 : 0; }
+    // Prévenir Windows et les applis que le thème clair / sombre a changé
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, string l, uint f, uint t, out IntPtr r);
+    public static void ThemeChanged() { IntPtr r; SendMessageTimeout(new IntPtr(0xFFFF), 0x1A, IntPtr.Zero, "ImmersiveColorSet", 2, 1500, out r); }
     public static void AppBarRemove(long hwnd) {
       var d = new APPBARDATA(); d.cbSize = Marshal.SizeOf(d);
       d.hWnd = new IntPtr(hwnd);
@@ -1003,7 +1010,23 @@ try {
             elseif ($null -ne $c.level) { [IslandDock.Audio]::SetLevel([int]$c.level) }
             else { [IslandDock.Audio]::SetLevel([IslandDock.Audio]::Level() + [int]$c.delta) }
           }
-          'ccinfo'   { Write-Json @{ type = 'cc'; brightness = (Get-Brightness); bt = (Get-Bluetooth) } }
+          'ccinfo'   { Write-Json @{ type = 'cc'; brightness = (Get-Brightness); bt = (Get-Bluetooth); saver = $(if ($hasBattery) { [IslandDock.Native]::Saver() } else { -1 }) } }
+          'saver'    {
+            # Économie d'énergie : seuil à 100 % = activée tout de suite (sur batterie), 20 % = réglage habituel
+            $th = if ($c.on) { 100 } else { 20 }
+            & powercfg.exe /setdcvalueindex SCHEME_CURRENT SUB_ENERGYSAVER ESBATTTHRESHOLD $th 2>$null | Out-Null
+            & powercfg.exe /setactive SCHEME_CURRENT 2>$null | Out-Null
+            Start-Sleep -Milliseconds 400
+            Write-Json @{ type = 'cc'; brightness = (Get-Brightness); bt = (Get-Bluetooth); saver = [IslandDock.Native]::Saver() }
+          }
+          'dark'     {
+            # Mode sombre / clair pour Windows et les applis
+            $k = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+            $v = if ($c.on) { 0 } else { 1 }
+            Set-ItemProperty -Path $k -Name AppsUseLightTheme -Value $v -Type DWord
+            Set-ItemProperty -Path $k -Name SystemUsesLightTheme -Value $v -Type DWord
+            [IslandDock.Native]::ThemeChanged()
+          }
           'brightness' { Set-Brightness ([int]$c.level) }
           'bluetooth'  { Set-Bluetooth ([bool]$c.on); Write-Json @{ type = 'cc'; brightness = (Get-Brightness); bt = (Get-Bluetooth) } }
           'power'    {

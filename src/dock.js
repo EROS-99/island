@@ -22,7 +22,7 @@ let overflowWin = null;     // panneau des applis en trop (bouton ⋯)
 let sideWin = null;         // îlot à gauche du dock (musique, minuteur)
 let launcherWin = null;     // menu Démarrer Island (bouton grille, touche Windows)
 let ccWin = null;           // centre de contrôle (Wi-Fi / son)
-const cc = { brightness: -1, bt: 'none' };
+const cc = { brightness: -1, bt: 'none', saver: -1 };
 let apps = null;            // [{ name, id }] applis du menu Démarrer
 const appIcons = new Map(); // id -> icône (data URL), gardées sur le disque
 const side = { media: null, thumb: null, thumbKey: '', timer: null, width: 220 };
@@ -671,6 +671,7 @@ function onBridgeEvent(ev) {
     } else if (ev.type === 'cc') {
       cc.brightness = ev.brightness;
       cc.bt = ev.bt;
+      if (ev.saver !== undefined) cc.saver = ev.saver;
       sendCC();
     } else if (ev.type === 'volume') {
       sys.volume = ev.level;
@@ -1070,7 +1071,9 @@ function onNetEvent(ev) {
 
 // ---------- Centre de contrôle ----------
 function ccData() {
-  return { sys, cc, net: conn, timer: side.timer && side.timer.visible ? side.timer : null };
+  let dark = false;
+  try { dark = require('electron').nativeTheme.shouldUseDarkColors; } catch { }
+  return { sys, cc: { ...cc, dark }, net: conn, tiles: settings.get('cc.tiles'), timer: side.timer && side.timer.visible ? side.timer : null };
 }
 function sendCC() { if (ccWin && !ccWin.isDestroyed()) ccWin.webContents.send('cc:data', ccData()); }
 
@@ -1079,7 +1082,7 @@ function openCC() {
   if (!win) return;
   closeOverflow();
   closeLauncher();
-  const W = 360, H = 500;
+  const W = 360, H = 540;
   const db = win.getBounds();
   const wa = screen.getPrimaryDisplay().bounds;
   const x = Math.round(Math.min(db.x + db.width - W, wa.x + wa.width - W - 8));
@@ -1141,6 +1144,23 @@ ipcMain.on('cc:action', (_e, a) => {
       break;
     case 'hotspotState': netSend({ cmd: 'hotspotState' }); break;
     case 'copy': if (typeof a.text === 'string') require('electron').clipboard.writeText(a.text); break;
+    // Cases ajoutées avec le crayon
+    case 'tiles': if (Array.isArray(a.list)) settings.set('cc.tiles', a.list); sendCC(); break;
+    case 'saver': cc.saver = a.on ? 1 : 0; sendCC(); send({ cmd: 'saver', on: !!a.on }); break;
+    case 'dark': send({ cmd: 'dark', on: !!a.on }); setTimeout(sendCC, 900); break;
+    case 'airplane': {
+      // Mode avion : Wi-Fi et Bluetooth coupés (et rallumés en le désactivant)
+      const on = !!a.on;
+      cc.wifi = on ? 'off' : 'on';
+      if (cc.bt !== 'none') cc.bt = on ? 'off' : 'on';
+      sendCC();
+      netSend({ cmd: 'wifiRadio', on: !on });
+      if (cc.bt !== 'none') netSend({ cmd: 'btRadio', on: !on });
+      break;
+    }
+    case 'project': closeCC(); setTimeout(() => send({ cmd: 'keys', vks: [0x5B, 0x50] }), 250); break;   // Windows + P
+    case 'desktop': closeCC(); setTimeout(() => send({ cmd: 'keys', vks: [0x5B, 0x44] }), 250); break;   // Windows + D
+    case 'emoji': closeCC(); setTimeout(() => send({ cmd: 'keys', vks: [0x5B, 0xBE] }), 350); break;     // Windows + .
     case 'capture': closeCC(); setTimeout(() => send({ cmd: 'keys', vks: [0x5B, 0x10, 0x53] }), 250); break;   // Windows + Maj + S
     case 'media': if (onMediaCmd) onMediaCmd(a.cmd); break;
     case 'timer': if (onTimerCmd) onTimerCmd(a.cmd); break;

@@ -45,6 +45,8 @@ const DEFAULTS = {
   'dock.winKey': true,               // la touche Windows seule ouvre le menu Island
   'dock.genie': true,                // effet Génie : la fenêtre est aspirée dans son icône quand on la réduit
   'dock.previews': true,             // aperçu des fenêtres au survol d'une icône
+  // Cases du centre de contrôle (modifiables avec le crayon), dans l'ordre
+  'cc.tiles': ['wifi', 'bt', 'hotspot', 'mute', 'capture', 'settings'],
 
   // Curseurs Island (remplacent ceux de Windows)
   'cursor.enabled': false,
@@ -152,6 +154,10 @@ function valid(key, value) {
   if (key === 'dock.margin') return Number.isFinite(value) && value >= 0 && value <= 40;
   if (key === 'dock.maxApps') return [0, 6, 8, 10, 12, 16].includes(value);
   if (Array.isArray(def)) return Array.isArray(value) && value.every((v) => typeof v === 'string');
+  if (key === 'cc.tiles') {
+    const ok = ['wifi', 'bt', 'hotspot', 'mute', 'capture', 'settings', 'saver', 'airplane', 'dark', 'project', 'desktop', 'emoji'];
+    return Array.isArray(value) && value.length <= 12 && value.every((v) => ok.includes(v)) && new Set(value).size === value.length;
+  }
   if (key === 'cursor.color') return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
   if (key === 'cursor.hot') return value && [value.x, value.y].every((n) => Number.isFinite(n) && n >= 0 && n <= 1);
   if (key === 'idle.focus') {

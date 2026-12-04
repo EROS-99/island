@@ -10,47 +10,16 @@
   <div class="cc">
     <!-- ================= Vue principale ================= -->
     <section id="v-main" class="view">
-      <div class="quick">
-        <!-- Chaque case : l'icône allume / éteint, la flèche ouvre la liste -->
-        <div id="q-wifi" class="q split">
-          <button class="q-main" data-toggle="wifi" title="Activer / désactiver le Wi-Fi">
-            <svg viewBox="0 0 24 24"><path d="M2 8.8a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/></svg>
-          </button>
-          <button class="q-more" data-open="wifi" title="Choisir un réseau Wi-Fi">›</button>
-          <span class="q-label" id="l-wifi">Wi-Fi</span>
-        </div>
-        <div id="q-bt" class="q split">
-          <button class="q-main" data-toggle="bt" title="Activer / désactiver le Bluetooth">
-            <svg viewBox="0 0 24 24"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></svg>
-          </button>
-          <button class="q-more" data-open="bt" title="Appareils Bluetooth">›</button>
-          <span class="q-label" id="l-bt">Bluetooth</span>
-        </div>
-        <div id="q-hot" class="q split">
-          <button class="q-main" data-toggle="hotspot" title="Activer / désactiver le point d'accès mobile">
-            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M8.5 15.5a5 5 0 0 1 0-7M15.5 8.5a5 5 0 0 1 0 7M5.6 18.4a9 9 0 0 1 0-12.8M18.4 5.6a9 9 0 0 1 0 12.8"/></svg>
-          </button>
-          <button class="q-more" data-open="hotspot" title="Point d'accès mobile">›</button>
-          <span class="q-label" id="l-hot">Point d'accès</span>
-        </div>
-        <div id="q-mute" class="q">
-          <button class="q-main full" title="Couper le son">
-            <svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 9l5 6M21 9l-5 6"/></svg>
-          </button>
-          <span class="q-label">Muet</span>
-        </div>
-        <div id="q-capture" class="q">
-          <button class="q-main full" title="Capture d'écran (Windows + Maj + S)">
-            <svg viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><circle cx="12" cy="12" r="3"/></svg>
-          </button>
-          <span class="q-label">Capture</span>
-        </div>
-        <div id="q-settings" class="q">
-          <button class="q-main full" title="Paramètres Windows">
-            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>
-          </button>
-          <span class="q-label">Réglages</span>
-        </div>
+      <!-- Cases rapides : construites selon ta liste (crayon pour modifier) -->
+      <div id="quick" class="quick"></div>
+      <div id="add-box" class="add-box" hidden>
+        <small>Ajouter une case</small>
+        <div id="add-list" class="add-list"></div>
+      </div>
+      <div class="edit-row">
+        <button id="edit" class="edit-btn" title="Modifier les cases">
+          <svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg><span>Modifier</span>
+        </button>
       </div>
 
       <div class="sliders">

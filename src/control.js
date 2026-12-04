@@ -24,6 +24,155 @@ const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&':
 const mmss = (s) => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 const act = (o) => api.ccAction(o);
 
+// ================= Cases rapides =================
+const SV = (d) => `<svg viewBox="0 0 24 24">${d}</svg>`;
+const TILES = {
+  wifi: { label: 'Wi-Fi', split: true, icon: SV('<path d="M2 8.8a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/>') },
+  bt: { label: 'Bluetooth', split: true, icon: SV('<path d="m7 7 10 10-5 5V2l5 5L7 17"/>') },
+  hotspot: { label: "Point d'accès", split: true, icon: SV('<circle cx="12" cy="12" r="2"/><path d="M8.5 15.5a5 5 0 0 1 0-7M15.5 8.5a5 5 0 0 1 0 7M5.6 18.4a9 9 0 0 1 0-12.8M18.4 5.6a9 9 0 0 1 0 12.8"/>') },
+  mute: { label: 'Muet', icon: SV('<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 9l5 6M21 9l-5 6"/>') },
+  capture: { label: 'Capture', icon: SV('<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><circle cx="12" cy="12" r="3"/>') },
+  settings: { label: 'Réglages', icon: SV('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>') },
+  saver: { label: "Économie d'énergie", icon: SV('<path d="M5 19c0-8 5-13 15-14-1 10-6 15-14 15"/><path d="M5 19 13 11"/>') },
+  airplane: { label: 'Mode avion', icon: SV('<path d="M10.5 21 12 18l1.5 3M12 18V13l9 4v-2l-9-6V4.5a1.5 1.5 0 0 0-3 0V9l-9 6v2l9-4"/>') },
+  dark: { label: 'Mode sombre', icon: SV('<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>') },
+  project: { label: 'Projeter', icon: SV('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>') },
+  desktop: { label: 'Bureau', icon: SV('<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M3 13h18"/>') },
+  emoji: { label: 'Emoji', icon: SV('<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5h.01M15 9.5h.01"/>') }
+};
+let editing = false;
+let quickSig = '';
+const tilesNow = () => (data && Array.isArray(data.tiles) ? data.tiles : ['wifi', 'bt', 'hotspot', 'mute', 'capture', 'settings']);
+const airplaneOn = () => wifiOn() === 'off' && data.cc.bt !== 'on';
+
+function buildQuick() {
+  const list = tilesNow();
+  const sig = JSON.stringify([list, editing]);
+  if (sig === quickSig) return;
+  quickSig = sig;
+  const box = $('quick');
+  box.textContent = '';
+  box.classList.toggle('editing', editing);
+  $('v-main').classList.toggle('edit-mode', editing);
+  for (const id of list) {
+    const t = TILES[id];
+    if (!t) continue;
+    const q = document.createElement('div');
+    q.className = 'q' + (t.split ? ' split' : '');
+    q.dataset.id = id;
+    q.innerHTML = t.split
+      ? `<button class="q-main">${t.icon}</button><button class="q-more">›</button><span class="q-label">${t.label}</span>`
+      : `<button class="q-main full">${t.icon}</button><span class="q-label">${t.label}</span>`;
+    if (editing) {
+      const rm = document.createElement('button');
+      rm.className = 'rm'; rm.textContent = '−'; rm.title = 'Retirer';
+      rm.addEventListener('click', () => saveTiles(tilesNow().filter((x) => x !== id)));
+      q.appendChild(rm);
+      dragTile(q);
+    } else {
+      q.querySelector('.q-main').addEventListener('click', () => tileClick(id));
+      const more = q.querySelector('.q-more');
+      if (more) more.addEventListener('click', () => openView(id));
+    }
+    box.appendChild(q);
+  }
+  // Cases à ajouter
+  $('add-box').hidden = !editing;
+  const add = $('add-list');
+  add.textContent = '';
+  const rest = Object.keys(TILES).filter((id) => !list.includes(id));
+  if (!rest.length) add.innerHTML = '<span class="none">Toutes les cases sont déjà là.</span>';
+  for (const id of rest) {
+    const c = document.createElement('button');
+    c.className = 'add-chip';
+    c.innerHTML = TILES[id].icon + '<span>+ ' + TILES[id].label + '</span>';
+    c.addEventListener('click', () => saveTiles([...tilesNow(), id]));
+    add.appendChild(c);
+  }
+  $('edit').classList.toggle('done', editing);
+  $('edit').querySelector('span').textContent = editing ? 'Terminé' : 'Modifier';
+}
+function saveTiles(list) { data.tiles = list; act({ type: 'tiles', list }); buildQuick(); updateQuick(); }
+$('edit').addEventListener('click', () => { editing = !editing; quickSig = ''; buildQuick(); updateQuick(); });
+
+// Glisser une case pour changer l'ordre
+let dragId = null;
+function dragTile(q) {
+  q.draggable = true;
+  q.addEventListener('dragstart', () => { dragId = q.dataset.id; q.classList.add('drag'); });
+  q.addEventListener('dragend', () => { dragId = null; q.classList.remove('drag'); document.querySelectorAll('.q.over').forEach((x) => x.classList.remove('over')); });
+  q.addEventListener('dragover', (e) => { if (dragId && dragId !== q.dataset.id) { e.preventDefault(); q.classList.add('over'); } });
+  q.addEventListener('dragleave', () => q.classList.remove('over'));
+  q.addEventListener('drop', (e) => {
+    e.preventDefault();
+    if (!dragId || dragId === q.dataset.id) return;
+    const list = tilesNow().filter((x) => x !== dragId);
+    list.splice(list.indexOf(q.dataset.id), 0, dragId);
+    saveTiles(list);
+  });
+}
+
+// État de chaque case (allumée, indisponible, en cours) et son texte
+function tileState(id) {
+  const { sys, cc, net } = data;
+  const n = sys.net;
+  switch (id) {
+    case 'wifi': {
+      const w = wifiOn();
+      return { on: w === 'on', na: w === 'none', label: n && n.type === 'wifi' && n.name ? n.name : n && n.type === 'ethernet' ? 'Câble' : 'Wi-Fi' };
+    }
+    case 'bt': {
+      const dev = net.bt && net.bt.list.find((d) => d.connected);
+      return { on: cc.bt === 'on', na: cc.bt === 'none', label: cc.bt === 'on' && dev ? dev.name : 'Bluetooth' };
+    }
+    case 'hotspot': {
+      const h = net.hotspot;
+      return {
+        on: net.hotspotBusy ? !!net.hotspotWant : !!(h && h.state === 'on'), na: !!(h && h.state === 'none'), busy: !!net.hotspotBusy,
+        label: net.hotspotBusy ? (net.hotspotWant ? 'Activation…' : 'Arrêt…') : h && h.state === 'on' && h.clients ? `Point d'accès · ${h.clients}` : "Point d'accès"
+      };
+    }
+    case 'mute': return { on: !!sys.mute };
+    case 'saver': return { on: cc.saver === 1, na: cc.saver === -1, title: cc.saver === -1 ? 'Pas de batterie sur ce PC' : "Économie d'énergie (sur batterie)" };
+    case 'airplane': return { on: airplaneOn() };
+    case 'dark': return { on: !!cc.dark };
+    default: return {};
+  }
+}
+function updateQuick() {
+  if (!data) return;
+  document.querySelectorAll('#quick .q').forEach((q) => {
+    const st = tileState(q.dataset.id);
+    q.classList.toggle('on', !!st.on);
+    q.classList.toggle('na', !!st.na);
+    q.classList.toggle('busy', !!st.busy);
+    if (st.label) q.querySelector('.q-label').textContent = st.label;
+    q.querySelector('.q-main').title = st.title || TILES[q.dataset.id].label;
+  });
+}
+function tileClick(id) {
+  if (!data) return;
+  const { cc } = data;
+  switch (id) {
+    case 'wifi': if (wifiOn() !== 'none') act({ type: 'wifiRadio', on: wifiOn() !== 'on' }); break;
+    case 'bt': if (cc.bt !== 'none') act({ type: 'bluetooth' }); break;
+    case 'hotspot': {
+      const h = data.net.hotspot;
+      if (h && h.state === 'none') { openView('hotspot'); return; }
+      act({ type: 'hotspot', on: !tileState('hotspot').on });
+      break;
+    }
+    case 'mute': act({ type: 'mute' }); break;
+    case 'capture': act({ type: 'capture' }); break;
+    case 'settings': act({ type: 'open', what: 'settings' }); break;
+    case 'saver': if (cc.saver !== -1) act({ type: 'saver', on: cc.saver !== 1 }); break;
+    case 'airplane': act({ type: 'airplane', on: !airplaneOn() }); break;
+    case 'dark': act({ type: 'dark', on: !cc.dark }); data.cc.dark = !cc.dark; updateQuick(); break;
+    default: act({ type: id });
+  }
+}
+
+
 // ================= Vue principale =================
 function wifiOn() {
   const c = data.cc.wifi;
@@ -32,26 +181,8 @@ function wifiOn() {
 }
 function renderMain() {
   const { sys, cc, net, timer } = data;
-  const n = sys.net;
-  const w = wifiOn();
-  $('q-wifi').classList.toggle('on', w === 'on');
-  $('q-wifi').classList.toggle('na', w === 'none');
-  $('l-wifi').textContent = n && n.type === 'wifi' && n.name ? n.name : n && n.type === 'ethernet' ? 'Câble' : 'Wi-Fi';
-
-  $('q-bt').classList.toggle('on', cc.bt === 'on');
-  $('q-bt').classList.toggle('na', cc.bt === 'none');
-  const btDev = net.bt && net.bt.list.find((d) => d.connected);
-  $('l-bt').textContent = cc.bt === 'on' && btDev ? btDev.name : 'Bluetooth';
-
-  const h = net.hotspot;
-  const hotOn = net.hotspotBusy ? !!net.hotspotWant : !!(h && h.state === 'on');
-  $('q-hot').classList.toggle('on', hotOn);
-  $('q-hot').classList.toggle('na', !!(h && h.state === 'none'));
-  $('q-hot').classList.toggle('busy', !!net.hotspotBusy);
-  $('l-hot').textContent = net.hotspotBusy ? (net.hotspotWant ? 'Activation…' : 'Arrêt…')
-    : h && h.state === 'on' && h.clients ? `Point d'accès · ${h.clients}` : "Point d'accès";
-
-  $('q-mute').classList.toggle('on', !!sys.mute);
+  buildQuick();
+  updateQuick();
 
   if (!dragging.bright) setFill('s-bright', cc.brightness);
   if (!dragging.vol) setFill('s-vol', sys.mute ? 0 : sys.volume);
@@ -100,22 +231,6 @@ function slider(id, key, action, valId) {
 slider('s-bright', 'bright', 'brightness', 'v-bright');
 slider('s-vol', 'vol', 'volume', 'v-vol');
 
-// Cases : l'icône allume / éteint, la flèche ouvre la liste
-document.querySelectorAll('[data-toggle]').forEach((b) => b.addEventListener('click', () => {
-  if (!data) return;
-  const what = b.dataset.toggle;
-  if (what === 'wifi') { if (wifiOn() !== 'none') act({ type: 'wifiRadio', on: wifiOn() !== 'on' }); }
-  else if (what === 'bt') { if (data.cc.bt !== 'none') act({ type: 'bluetooth' }); }
-  else if (what === 'hotspot') {
-    const h = data.net.hotspot;
-    if (h && h.state === 'none') { openView('hotspot'); return; }
-    act({ type: 'hotspot', on: !(h && h.state === 'on') });
-  }
-}));
-document.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => openView(b.dataset.open)));
-$('q-mute').querySelector('button').addEventListener('click', () => act({ type: 'mute' }));
-$('q-capture').querySelector('button').addEventListener('click', () => act({ type: 'capture' }));
-$('q-settings').querySelector('button').addEventListener('click', () => act({ type: 'open', what: 'settings' }));
 $('t-timer').addEventListener('click', () => act({ type: 'timer', cmd: 'toggle' }));
 
 // Alimentation : Redémarrer / Éteindre demandent une confirmation (2e clic)
@@ -319,6 +434,7 @@ function render() {
 
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
+  if (editing) { editing = false; quickSig = ''; buildQuick(); updateQuick(); return; }
   if (view !== 'main') backToMain(); else act({ type: 'close' });
 });
 
