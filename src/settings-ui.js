@@ -693,8 +693,12 @@ const builders = {
       error: 'Impossible de vérifier (connexion ?)'
     };
     let info = null;
+    let cur = 'idle', prog = null;
     const showStatus = (s) => {
-      st.textContent = STATUS[s] || '';
+      cur = s;
+      st.textContent = s === 'downloading' && prog
+        ? `Téléchargement de la version ${prog.version} : ${prog.percent} %${prog.speed ? ` (${prog.speed} Ko/s)` : ''}`
+        : (s === 'ready' && info && info.updateReady ? `Version ${info.updateReady} prête : elle s'installe dès que le PC est inactif 2 min` : STATUS[s] || '');
       upd.textContent = s === 'ready' ? 'Installer et redémarrer' : 'Rechercher une mise à jour';
       upd.disabled = s === 'dev' || s === 'checking' || s === 'downloading';
       upd.style.opacity = upd.disabled ? .5 : 1;
@@ -702,10 +706,12 @@ const builders = {
     api.appInfo().then((i) => {
       info = i;
       v.textContent = 'Version ' + i.version;
+      prog = i.updateProgress;
       showStatus(i.update);
     });
-    api.onUpdateStatus(showStatus);
-    upd.addEventListener('click', () => api.appAction(info && info.update === 'ready' ? 'install-update' : 'check-updates'));
+    api.onUpdateStatus((s) => { if (s === 'ready') api.appInfo().then((i) => { info = i; showStatus(s); }); else showStatus(s); });
+    api.onUpdateProgress((p) => { prog = p; if (cur === 'downloading') showStatus(cur); });
+    upd.addEventListener('click', () => api.appAction(cur === 'ready' ? 'install-update' : 'check-updates'));
     gh.addEventListener('click', () => api.appAction('open-github'));
     logb.addEventListener('click', () => api.appAction('open-log'));
     quit.addEventListener('click', () => api.appAction('quit'));

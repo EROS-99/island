@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('islandApi', {
   appInfo: () => ipcRenderer.invoke('app:info'),
   appAction: (action) => ipcRenderer.send('app:action', action),
   onUpdateStatus: (cb) => ipcRenderer.on('update:status', (_e, st) => cb(st)),
+  onUpdateProgress: (cb) => ipcRenderer.on('update:progress', (_e, p) => cb(p)),
   onShelfChanged: (cb) => ipcRenderer.on('shelf:changed', (_e, l) => cb(l)),
 
   // Pilule

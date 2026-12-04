@@ -148,6 +148,7 @@ function openSettings(section) {
 // ---------- Mises à jour automatiques (via GitHub) ----------
 let updateReady = null;   // version téléchargée, prête à installer
 let updateStatus = 'dev'; // dev | idle | checking | none | downloading | ready | error
+let updateProgress = null; // { version, percent, speed } pendant le téléchargement
 
 function setUpdateStatus(st) {
   updateStatus = st;
@@ -169,7 +170,21 @@ function setupUpdates() {
 
   setUpdateStatus('idle');
   autoUpdater.on('checking-for-update', () => setUpdateStatus('checking'));
-  autoUpdater.on('update-available', (i) => { log('[maj] nouvelle version', i.version, ': téléchargement…'); setUpdateStatus('downloading'); });
+  autoUpdater.on('update-available', (i) => {
+    log('[maj] nouvelle version', i.version, ': téléchargement…');
+    updateProgress = { version: i.version, percent: 0 };
+    setUpdateStatus('downloading');
+    broadcast('update:progress', updateProgress);
+  });
+  // Avancement du téléchargement : visible dans Paramètres → À propos et au survol de l'icône d'Island
+  let lastLogged = -1;
+  autoUpdater.on('download-progress', (p) => {
+    const pct = Math.floor(p.percent || 0);
+    updateProgress = { ...updateProgress, percent: pct, speed: Math.round((p.bytesPerSecond || 0) / 1024) };
+    broadcast('update:progress', updateProgress);
+    if (tray) tray.setToolTip(`Island ${app.getVersion()} · téléchargement de ${updateProgress.version || 'la mise à jour'} : ${pct} %`);
+    if (Math.floor(pct / 25) !== lastLogged) { lastLogged = Math.floor(pct / 25); log(`[maj] téléchargement : ${pct} % (${updateProgress.speed} Ko/s)`); }
+  });
   autoUpdater.on('update-not-available', () => { log('[maj] Island est à jour'); setUpdateStatus('none'); });
   autoUpdater.on('error', (e) => { log('[maj] erreur :', e && e.message); setUpdateStatus('error'); });
   autoUpdater.on('update-downloaded', (i) => {
@@ -373,7 +388,7 @@ ipcMain.handle('settings:notifApps', () => {
   return [...names].sort((a, b) => a.localeCompare(b, 'fr'));
 });
 ipcMain.handle('app:info', () => ({
-  version: app.getVersion(), packaged: app.isPackaged, update: updateStatus, updateReady
+  version: app.getVersion(), packaged: app.isPackaged, update: updateStatus, updateReady, updateProgress
 }));
 ipcMain.on('app:action', (_e, action) => {
   if (action === 'check-updates' && module.exports.checkUpdates) module.exports.checkUpdates();
@@ -514,8 +529,12 @@ if (!app.requestSingleInstanceLock()) {
     createWindow();
     createTray();
 
-    try { fs.writeFileSync(path.join(app.getPath('userData'), 'island.log'), ''); } catch { }
-    log('Island', app.getVersion(), 'démarré', app.isPackaged ? '(installé)' : '(mode développement)');
+    // Le journal de la session précédente est gardé à côté (utile pour comprendre une mise à jour ratée)
+    try {
+      const L = path.join(app.getPath('userData'), 'island.log');
+      if (fs.existsSync(L)) fs.renameSync(L, path.join(app.getPath('userData'), 'island-precedent.log'));
+    } catch { }
+    log('Island', app.getVersion(), 'démarré', app.isPackaged ? '(installé)' : '(mode développement)', '·', process.execPath);
     firstRunStartup();
     refreshTray();
     setupUpdates();
