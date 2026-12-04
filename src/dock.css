@@ -41,12 +41,13 @@ body.acrylic .dock { background: rgba(20, 20, 28, .25); border-color: rgba(255,2
 
 /* Indicateur sous l'icône : point = ouverte, trait = au premier plan */
 .cell .ind {
-  position: absolute; bottom: 3px; left: 50%; height: 3px; width: 5px; border-radius: 2px;
-  transform: translateX(-50%); background: rgba(255,255,255,.6); transition: width .2s, background .2s;
+  position: absolute; bottom: 1px; left: 50%; height: 3px; width: 8px; border-radius: 2px;
+  transform: translateX(-50%); background: rgba(255,255,255,.85); transition: width .2s, background .2s;
+  box-shadow: 0 0 4px rgba(0,0,0,.45);
 }
-.cell.multi .ind { width: 10px; }
-.cell.active .ind { width: 16px; background: #64d2ff; }
-.cell.minimized .ind { background: rgba(255,255,255,.35); }
+.cell.multi .ind { width: 12px; box-shadow: 0 0 4px rgba(0,0,0,.45), 5px 0 0 -1px transparent; }
+.cell.active .ind { width: 20px; background: #fff; }
+.cell.minimized .ind { background: rgba(255,255,255,.55); }
 
 .start svg { width: calc(var(--cell) * .46); height: calc(var(--cell) * .46); fill: #64d2ff; }
 .add { color: rgba(255,255,255,.55); font-size: calc(var(--cell) * .45); font-weight: 300; width: calc(var(--cell) * .7); }

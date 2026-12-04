@@ -36,7 +36,13 @@ function cellFor(it, opts = {}) {
     }
     api.dockClick(it.key);
   });
-  b.addEventListener('contextmenu', (e) => { e.preventDefault(); api.dockMenu(it.key); });
+  b.addEventListener('contextmenu', (e) => { e.preventDefault(); api.dockHoverOut(); api.dockMenu(it.key); });
+  // Aperçu des fenêtres au survol
+  b.addEventListener('mouseenter', () => {
+    const r = b.getBoundingClientRect();
+    api.dockHover(it.key, { x: r.x, y: r.y, width: r.width, height: r.height });
+  });
+  b.addEventListener('mouseleave', () => api.dockHoverOut());
 
   // Réordonner les applis épinglées (seulement dans le dock)
   if (it.pinned && opts.draggable !== false) {

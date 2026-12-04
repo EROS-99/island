@@ -43,6 +43,18 @@ function render(st) {
   $('more').title = hidden.length + ' autre' + (hidden.length > 1 ? 's' : '') + ' appli' + (hidden.length > 1 ? 's' : '');
   $('more').classList.toggle('has-active', hidden.some((i) => i.windows.length));
   requestAnimationFrame(reportWidth);
+  requestAnimationFrame(reportRects);
+}
+
+// Position de chaque icône (pour l'effet Génie : la fenêtre est aspirée dans SON icône)
+let lastRects = '';
+function reportRects() {
+  const rect = (el) => { const r = el.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) }; };
+  const cells = [...document.querySelectorAll('#pins .cell, #running .cell')].map((c) => ({ key: c.dataset.key, ...rect(c) }));
+  const more = $('more').hidden ? null : rect($('more'));
+  const data = { cells, more, hidden: overflowKeys };
+  const sig = JSON.stringify(data);
+  if (sig !== lastRects) { lastRects = sig; api.dockRects(data); }
 }
 
 // Largeur réelle du contenu, renvoyée dès qu'elle change (batterie, heure, icônes…)
@@ -54,7 +66,7 @@ function reportWidth() {
   d.style.minWidth = '';
   if (Math.abs(w - lastW) > 1) { lastW = w; api.dockWidth(w); }
 }
-new ResizeObserver(reportWidth).observe($('dock'));
+new ResizeObserver(() => { reportWidth(); requestAnimationFrame(reportRects); }).observe($('dock'));
 setInterval(reportWidth, 1000);
 
 api.onDock(render);

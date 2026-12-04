@@ -45,15 +45,93 @@ const norm = (p) => (p || '').toLowerCase();
 const asList = (v) => (Array.isArray(v) ? v : v ? [v] : []);
 
 // ---------- Applis épinglées ----------
+// À chaque démarrage, le dock relit les épingles de la barre Windows (dans son ordre, applis du
+// Store comprises) et suit ce qui a changé côté Windows depuis la dernière fois, sans toucher
+// à ce que tu as rangé toi-même dans le dock.
+const winPinsFile = () => path.join(app.getPath('userData'), 'dock-winpins.json');
 function loadPins() {
-  try {
-    pins = JSON.parse(fs.readFileSync(pinsFile(), 'utf8'));
+  let saved = null;
+  try { saved = JSON.parse(fs.readFileSync(pinsFile(), 'utf8')); } catch { }
+  const fromWin = readWindowsPins();
+  if (!Array.isArray(saved)) {
+    pins = importWindowsPins(fromWin);
+  } else {
     // Les raccourcis sont relus à chaque démarrage (cible et icône à jour)
-    pins = pins.map((p) => (/\.lnk$/i.test(p.path || '') ? { ...p, ...resolve(p.path) } : p));
-    return;
-  } catch { }
-  pins = importWindowsPins();
+    pins = saved.map((p) => (/\.lnk$/i.test(p.path || '') ? { ...p, ...resolve(p.path) } : p));
+    syncWindowsPins(fromWin);
+  }
+  try { fs.writeFileSync(winPinsFile(), JSON.stringify(fromWin.map((e) => e.key))); } catch { }
   savePins();
+}
+
+// Épingles de la barre Windows, dans l'ordre de la barre :
+// raccourcis du dossier « User Pinned\TaskBar » + applis du Store, ordre lu dans le registre (Taskband)
+function readWindowsPins() {
+  if (process.platform !== 'win32') return [];
+  let files = [];
+  try { files = fs.readdirSync(PINNED_DIR).filter((f) => /\.lnk$/i.test(f)); } catch { }
+  let text = '', half = 0;
+  try {
+    const out = require('child_process').execFileSync('reg.exe',
+      ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Taskband', '/v', 'Favorites'],
+      { encoding: 'utf8', windowsHide: true, timeout: 4000 });
+    const m = out.match(/REG_BINARY\s+([0-9A-F]+)/i);
+    if (m) {
+      const buf = Buffer.from(m[1], 'hex');
+      // Textes en UTF-16 : on lit aux deux alignements possibles
+      const a = buf.toString('utf16le');
+      half = a.length;
+      text = a + '\u0000' + buf.subarray(1).toString('utf16le');
+    }
+  } catch { }
+  const low = text.toLowerCase();
+  const at = (i) => (i < 0 ? -1 : i > half ? i - half - 1 : i);   // position dans le registre (quel que soit l'alignement)
+  const list = files.map((f) => ({ kind: 'lnk', key: 'lnk:' + f.toLowerCase(), path: path.join(PINNED_DIR, f), pos: at(low.indexOf(f.toLowerCase())) }));
+  const seen = new Set();
+  const re = /([A-Za-z0-9][A-Za-z0-9.\-]*_[a-z0-9]{13}![A-Za-z0-9.\-_]+)/g;
+  let m;
+  while ((m = re.exec(text))) {
+    const id = m[1];
+    if (seen.has(id.toLowerCase())) continue;
+    seen.add(id.toLowerCase());
+    list.push({ kind: 'uwp', key: 'uwp:' + id.toLowerCase(), appId: id, pos: at(m.index) });
+  }
+  // Ordre de la barre ; ce qui n'est pas trouvé dans le registre va à la fin
+  list.sort((a, b) => (a.pos < 0 ? 1e9 : a.pos) - (b.pos < 0 ? 1e9 : b.pos));
+  return list;
+}
+function pinFromWin(e) {
+  if (e.kind === 'lnk') return { ...makePin(e.path), winKey: e.key };
+  const known = (apps || []).find((a) => a.id === e.appId);
+  const guess = e.appId.split('!')[0].replace(/_[a-z0-9]{13}$/, '').split('.').pop().replace(/([a-z])([A-Z])/g, '$1 $2');
+  return { id: Date.now() + Math.random(), name: known ? known.name : guess, appId: e.appId,
+    path: 'shell:AppsFolder\\' + e.appId, exe: exeOfApp(e.appId), icon: '', winKey: e.key };
+}
+const samePin = (p, e) => p.winKey === e.key || (e.kind === 'lnk' ? norm(p.path) === norm(e.path) : norm(p.appId) === norm(e.appId));
+function syncWindowsPins(fromWin) {
+  let before = null;
+  try { before = new Set(JSON.parse(fs.readFileSync(winPinsFile(), 'utf8'))); } catch { }
+  const now = new Set(fromWin.map((e) => e.key));
+  // Les épingles venant de Windows sont reconnues (même celles importées par une ancienne version)
+  for (const p of pins) { const e = fromWin.find((x) => samePin(p, x)); if (e) p.winKey = e.key; }
+  // Retirées de la barre Windows depuis la dernière fois : retirées du dock aussi
+  if (before) {
+    const gone = pins.filter((p) => p.winKey && before.has(p.winKey) && !now.has(p.winKey));
+    if (gone.length) { pins = pins.filter((p) => !gone.includes(p)); log('[dock] retirées comme dans la barre Windows :', gone.map((p) => p.name).join(', ')); }
+  }
+  // Nouvelles dans la barre Windows (ou jamais importées) : ajoutées à la même place que chez Windows
+  const added = [];
+  fromWin.forEach((e, i) => {
+    if (before && before.has(e.key)) return;
+    if (pins.some((p) => samePin(p, e))) return;
+    const pin = pinFromWin(e);
+    // juste après l'épingle Windows qui la précède, sinon à la fin
+    let at = pins.length;
+    for (let j = i - 1; j >= 0; j--) { const k = pins.findIndex((p) => p.winKey === fromWin[j].key); if (k >= 0) { at = k + 1; break; } }
+    pins.splice(at, 0, pin);
+    added.push(pin.name);
+  });
+  if (added.length) log('[dock] ajoutées depuis la barre Windows :', added.join(', '));
 }
 function savePins() { try { fs.writeFileSync(pinsFile(), JSON.stringify(pins, null, 2)); } catch { } }
 
@@ -61,7 +139,9 @@ function resolve(p) {
   if (/\.lnk$/i.test(p) && process.platform === 'win32') {
     try {
       const l = shell.readShortcutLink(p);
-      return { exe: l.target || '', icon: l.icon || '', iconIndex: Number.isFinite(l.iconIndex) ? l.iconIndex : 0 };
+      // Applis qui passent par un lanceur (Discord, Teams…) : « Update.exe --processStart Discord.exe »
+      const ps = /--processStart\s+"?([^"\s]+\.exe)/i.exec(l.args || '');
+      return { exe: l.target || '', icon: l.icon || '', iconIndex: Number.isFinite(l.iconIndex) ? l.iconIndex : 0, match: ps ? ps[1].toLowerCase() : '' };
     } catch { }
   }
   return { exe: p, icon: '', iconIndex: 0 };
@@ -72,10 +152,8 @@ function makePin(p) {
   return { id: Date.now() + Math.random(), name: path.basename(p).replace(/\.(lnk|exe)$/i, ''), path: p, ...r };
 }
 
-function importWindowsPins() {
-  let files = [];
-  try { files = fs.readdirSync(PINNED_DIR).filter((f) => /\.lnk$/i.test(f)); } catch { }
-  const list = files.map((f) => makePin(path.join(PINNED_DIR, f)));
+function importWindowsPins(fromWin) {
+  const list = (fromWin || readWindowsPins()).map(pinFromWin);
   // L'Explorateur de fichiers n'est souvent pas dans ce dossier : on l'ajoute en premier
   const explorer = path.join(process.env.WINDIR || 'C:\\Windows', 'explorer.exe');
   if (process.platform === 'win32' && !list.some((p) => norm(p.exe).endsWith('explorer.exe'))) {
@@ -132,11 +210,31 @@ async function iconFor(p) {
 }
 
 // ---------- Ce que le dock affiche ----------
+// Une fenêtre appartient-elle à cette épingle ? (même programme, lanceur, ou appli du Store)
+const GENERIC_EXE = new Set(['update.exe', 'launcher.exe', 'app.exe', 'electron.exe', 'java.exe', 'javaw.exe', 'python.exe',
+  'pythonw.exe', 'cmd.exe', 'powershell.exe', 'rundll32.exe', 'dllhost.exe', 'applicationframehost.exe', 'chrome_proxy.exe']);
+function pinMatches(p, w) {
+  const we = norm(w.exe);
+  if (!we) return false;
+  if (p.exe && norm(p.exe) === we) return true;
+  const wb = path.basename(we);
+  if (p.match && wb === p.match) return true;
+  const pb = path.basename(norm(p.exe));
+  if (pb && !GENERIC_EXE.has(pb) && pb === wb) return true;
+  // Appli du Store : « Nom_Éditeur!App » -> dossier « Nom_version_archi__Éditeur »
+  if (p.appId && p.appId.includes('!')) {
+    const fam = p.appId.split('!')[0].toLowerCase();
+    const i = fam.lastIndexOf('_');
+    if (i > 0 && we.includes('\\' + fam.slice(0, i) + '_') && we.includes('__' + fam.slice(i + 1))) return true;
+  }
+  return false;
+}
+
 async function state() {
   const items = [];
   const used = new Set();
   for (const p of pins) {
-    const wins = windows.filter((w) => w.exe && norm(w.exe) === norm(p.exe));
+    const wins = windows.filter((w) => !used.has(w.hwnd) && pinMatches(p, w));
     wins.forEach((w) => used.add(w.hwnd));
     items.push({
       key: 'pin:' + p.id, pinId: p.id, name: p.name, pinned: true,
@@ -173,6 +271,13 @@ async function push() {
   const st = await state();
   lastItems = st.items;
   win.webContents.send('dock:state', st);
+  // Le panneau ⋯ suit en direct (signes « ouverte », nouvelles fenêtres…)
+  if (overflowWin && !overflowWin.isDestroyed() && overflowKeysOpen.length) {
+    overflowWin.webContents.send('dock:overflowItems', { items: lastItems.filter((i) => overflowKeysOpen.includes(i.key)), size: settings.get('dock.size') });
+  }
+  // L'aperçu ouvert suit aussi (fenêtre fermée, titre changé…)
+  if (pv) showPreview(pv.key, pv.anchor);
+  sendGenieTargets();
 }
 
 // ---------- Nombre d'applis visibles (comme Windows : au-delà, bouton ⋯) ----------
@@ -193,10 +298,131 @@ function maxSlots() {
   return Math.max(4, Math.min(24, Math.floor((d.workArea.width * 0.7 - fixed) / cell)));
 }
 
+// ---------- Effet Génie : où est l'icône de chaque fenêtre ----------
+let cellRects = null;                 // positions des icônes dans le dock (envoyées par l'interface)
+let genieSig = '';
+function toPhys(r) {
+  // Rectangle en points d'écran -> pixels réels (mise à l'échelle comprise)
+  try { if (screen.dipToScreenRect) return screen.dipToScreenRect(win, r); } catch { }
+  const s = screen.getDisplayMatching(r).scaleFactor || 1;
+  return { x: Math.round(r.x * s), y: Math.round(r.y * s), width: Math.round(r.width * s), height: Math.round(r.height * s) };
+}
+let genieTimer = null;
+function sendGenieTargets() {
+  clearTimeout(genieTimer);
+  genieTimer = setTimeout(() => {
+    if (!win || win.isDestroyed() || !cellRects) return;
+    const b = win.getBounds();
+    const abs = (r) => { const p = toPhys({ x: b.x + r.x, y: b.y + r.y, width: r.width, height: r.height }); return [p.x, p.y, p.x + p.width, p.y + p.height]; };
+    const data = [];
+    const add = (key, box) => { const it = lastItems.find((i) => i.key === key); if (it) for (const w of it.windows) data.push(w.hwnd, ...box); };
+    for (const c of cellRects.cells || []) add(c.key, abs(c));
+    if (cellRects.more) { const box = abs(cellRects.more); for (const k of cellRects.hidden || []) add(k, box); }
+    const fallback = abs({ x: b.width / 2 - 20, y: 6, width: 40, height: 40 });
+    const sig = JSON.stringify([data, fallback]);
+    if (sig === genieSig) return;
+    genieSig = sig;
+    send({ cmd: 'genieTargets', data, fallback });
+  }, 80);
+}
+ipcMain.on('dock:rects', (e, r) => { if (win && e.sender === win.webContents) { cellRects = r; sendGenieTargets(); } });
+
+// ---------- Aperçu des fenêtres au survol (comme Windows) ----------
+let previewWin = null;
+let pv = null;                         // { key, anchor, sig }
+let hoverTimer = null, pvPoll = null, pvOut = 0;
+const PV = { w: 214, h: 150, gap: 8, pad: 10, max: 6 };
+function hidePreview() {
+  clearTimeout(hoverTimer);
+  clearInterval(pvPoll); pvPoll = null;
+  pv = null;
+  send({ cmd: 'preview', slots: [] });
+  if (previewWin && !previewWin.isDestroyed()) previewWin.hide();
+}
+function ensurePreviewWin() {
+  if (previewWin && !previewWin.isDestroyed()) return previewWin;
+  previewWin = new BrowserWindow({
+    width: 300, height: 170, frame: false, transparent: true, resizable: false, movable: false,
+    minimizable: false, maximizable: false, skipTaskbar: true, alwaysOnTop: true, show: false,
+    hasShadow: false, focusable: false,
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false }
+  });
+  previewWin.setAlwaysOnTop(true, 'pop-up-menu');
+  previewWin.loadFile(path.join(__dirname, 'dock-preview.html'));
+  previewWin.on('closed', () => { previewWin = null; });
+  return previewWin;
+}
+function showPreview(key, anchor) {
+  if (!settings.get('dock.previews')) return;
+  const it = lastItems.find((i) => i.key === key);
+  if (!it || !it.windows.length) { hidePreview(); return; }
+  const wins = it.windows.slice(0, PV.max);
+  const sig = key + JSON.stringify(wins);
+  if (pv && pv.sig === sig && previewWin && previewWin.isVisible()) { pv.anchor = anchor; return; }
+  const n = wins.length;
+  const W = n * PV.w + (n - 1) * PV.gap + 2 * PV.pad;
+  const H = PV.h + 2 * PV.pad;
+  const area = screen.getDisplayMatching(anchor).workArea;
+  const bounds = screen.getDisplayMatching(anchor).bounds;
+  const x = Math.round(Math.min(Math.max(anchor.x + anchor.width / 2 - W / 2, bounds.x + 6), bounds.x + bounds.width - W - 6));
+  const y = Math.round(Math.max(area.y + 4, anchor.y - H - 8));
+  const w = ensurePreviewWin();
+  w.setBounds({ x, y, width: W, height: H });
+  pv = { key, anchor, sig };
+  const data = { name: it.name, icon: it.icon, windows: wins };
+  const go = () => { if (!pv || pv.key !== key) return; w.webContents.send('preview:data', data); w.showInactive(); };
+  if (w.webContents.isLoading()) w.webContents.once('did-finish-load', go); else go();
+  // On le ferme quand la souris n'est plus ni sur l'icône ni sur l'aperçu
+  if (!pvPoll) pvPoll = setInterval(() => {
+    if (!pv || !previewWin || previewWin.isDestroyed()) { hidePreview(); return; }
+    const c = screen.getCursorScreenPoint();
+    const inR = (r, m) => c.x >= r.x - m && c.x <= r.x + r.width + m && c.y >= r.y - m && c.y <= r.y + r.height + m;
+    const pb = previewWin.getBounds();
+    const bridge = { x: Math.min(pb.x, pv.anchor.x), y: pb.y + pb.height - 4, width: Math.max(pb.width, pv.anchor.width), height: pv.anchor.y - (pb.y + pb.height) + 8 };
+    if (inR(pb, 4) || inR(pv.anchor, 4) || (inR(bridge, 0) && c.x >= pv.anchor.x - 30 && c.x <= pv.anchor.x + pv.anchor.width + 30)) pvOut = 0;
+    else if ((pvOut += 100) >= 300) hidePreview();
+  }, 100);
+}
+ipcMain.on('dock:hover', (e, key, r) => {
+  const host = BrowserWindow.fromWebContents(e.sender);
+  if (!host || host.isDestroyed()) return;
+  const b = host.getBounds();
+  const anchor = { x: b.x + Math.round(r.x), y: b.y + Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) };
+  clearTimeout(hoverTimer);
+  // Premier survol : petit délai (comme Windows) ; ensuite on passe d'une icône à l'autre tout de suite
+  hoverTimer = setTimeout(() => showPreview(key, anchor), previewWin && previewWin.isVisible() ? 0 : 420);
+});
+ipcMain.on('dock:hoverOut', () => clearTimeout(hoverTimer));
+// L'aperçu a placé ses vignettes : Windows les dessine en direct à ces endroits
+ipcMain.on('preview:slots', (e, slots) => {
+  if (!previewWin || e.sender !== previewWin.webContents || !pv) return;
+  const b = previewWin.getBounds();
+  const flat = [];
+  for (const s of slots || []) {
+    const p = (() => { try { return screen.dipToScreenRect ? screen.dipToScreenRect(previewWin, { x: b.x + s.x, y: b.y + s.y, width: s.width, height: s.height }) : null; } catch { return null; } })()
+      || toPhys({ x: b.x + s.x, y: b.y + s.y, width: s.width, height: s.height });
+    flat.push(s.hwnd, p.x, p.y, p.x + p.width, p.y + p.height);
+  }
+  send({ cmd: 'preview', slots: flat });
+});
+function previewActivate(hwnd) {
+  hidePreview();
+  send({ cmd: 'activate', hwnd });
+  if (overflowWin) closeOverflow();
+}
+ipcMain.on('preview:action', (_e, what, hwnd) => {
+  hwnd = Number(hwnd);
+  if (!hwnd || !lastItems.some((i) => i.windows.some((w) => w.hwnd === hwnd))) return;
+  if (what === 'activate') previewActivate(hwnd);
+  else if (what === 'close') { send({ cmd: 'close', hwnd }); send({ cmd: 'preview', slots: [] }); if (pv) pv.sig = ''; }
+});
+
 // ---------- Panneau ⋯ ----------
+let overflowKeysOpen = [];
 function openOverflow(keys, anchor) {
   closeOverflow();
   if (!win || !keys || !keys.length) return;
+  overflowKeysOpen = keys;
   const cell = (SIZES[settings.get('dock.size')] || SIZES.medium) + 6;
   const cols = Math.min(keys.length, 6);
   const rows = Math.ceil(keys.length / cols);
@@ -228,6 +454,7 @@ function openOverflow(keys, anchor) {
 function closeOverflow() {
   if (overflowWin && !overflowWin.isDestroyed()) overflowWin.close();
   overflowWin = null;
+  overflowKeysOpen = [];
 }
 
 // ---------- Fenêtre du dock ----------
@@ -257,6 +484,8 @@ function place(width) {
   lastBounds = key;
   win.setBounds(b);
   placeSide();
+  genieSig = '';
+  sendGenieTargets();
   lastDockHeight = h + margin;
   reserveSpace(lastDockHeight);
 }
@@ -393,6 +622,10 @@ function onBridgeEvent(ev) {
       sys.battery = !!ev.battery;
       if (settings.get('dock.replace')) send({ cmd: 'replace', on: true });
       send({ cmd: 'winkey', on: !!settings.get('dock.winKey') });
+      send({ cmd: 'genie', on: !!settings.get('dock.genie') });
+      if (pins.some((p) => p.appId)) send({ cmd: 'apps' });   // noms et icônes des applis du Store épinglées
+      genieSig = '';
+      sendGenieTargets();
       reservedFor = '';
       cleanOldAppBars();
       if (lastDockHeight) setTimeout(() => reserveSpace(lastDockHeight), 500);
@@ -404,6 +637,10 @@ function onBridgeEvent(ev) {
     } else if (ev.type === 'apps') {
       apps = asList(ev.list).filter((a) => a && a.id && a.name);
       try { fs.writeFileSync(appsFile(), JSON.stringify(apps)); } catch { }
+      // Vrais noms des applis du Store épinglées depuis la barre Windows
+      let renamed = false;
+      for (const p of pins) { const a = p.appId && apps.find((x) => x.id === p.appId); if (a && p.name !== a.name) { p.name = a.name; renamed = true; } }
+      if (renamed) { savePins(); push(); }
       const missing = apps.filter((a) => !appIcons.has(a.id)).map((a) => a.id);
       for (const id of missing) appIcons.set(id, null);
       // les épingles du lanceur d'abord, puis le reste
@@ -446,6 +683,10 @@ function onBridgeEvent(ev) {
       if (ev.png) { windowIcons.set(norm(ev.exe), 'data:image/png;base64,' + ev.png); push(); }
     } else if (ev.type === 'workarea') {
       log('[dock] zone de travail', ev.on ? 'réglée directement' : 'remise à la normale', '(pixels :', ev.result + ')');
+    } else if (ev.type === 'thumbclick') {
+      previewActivate(Number(ev.hwnd));
+    } else if (ev.type === 'thumbclose') {
+      send({ cmd: 'close', hwnd: Number(ev.hwnd) });
     } else if (ev.type === 'appbar') {
       if (ev.on) log('[dock] Windows :', ev.result);
     } else if (ev.type === 'error') log('[dock] erreur :', ev.message);
@@ -894,8 +1135,8 @@ async function addPinDialog(parent) {
 }
 
 // ---------- IPC ----------
-ipcMain.on('dock:click', (e, key) => { clickItem(key); if (overflowWin && e.sender === overflowWin.webContents) closeOverflow(); });
-ipcMain.on('dock:menu', (_e, key) => contextMenu(key));
+ipcMain.on('dock:click', (e, key) => { hidePreview(); clickItem(key); if (overflowWin && e.sender === overflowWin.webContents) closeOverflow(); });
+ipcMain.on('dock:menu', (_e, key) => { hidePreview(); contextMenu(key); });
 ipcMain.on('dock:overflow', (_e, keys, anchor) => (overflowWin ? closeOverflow() : openOverflow(keys, anchor)));
 // Bouton grille : lanceur Island (ou menu Démarrer de Windows, au choix) ; clic droit : l'autre
 ipcMain.on('dock:start', (_e, alt) => {
@@ -937,6 +1178,9 @@ function enable() {
   startBridge();
 }
 function disable() {
+  hidePreview();
+  if (previewWin && !previewWin.isDestroyed()) previewWin.destroy();
+  previewWin = null;
   closeOverflow();
   closeLauncher();
   closeCC();
@@ -981,6 +1225,8 @@ function init(s, logger) {
     if (key === 'weather.place') refreshWeather();
     if (key === 'dock.startButton') push();
     if (key === 'dock.winKey') send({ cmd: 'winkey', on: !!value });
+    if (key === 'dock.genie') send({ cmd: 'genie', on: !!value });
+    if (key === 'dock.previews' && !value) hidePreview();
     if (key === 'dock.reserve') { reservedFor = ''; reserveSpace(lastDockHeight); }
     if (key === 'dock.replace') {
       send({ cmd: 'replace', on: value });

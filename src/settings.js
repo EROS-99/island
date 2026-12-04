@@ -43,6 +43,8 @@ const DEFAULTS = {
   'dock.controlCenter': true,        // clic sur Wi-Fi / son : centre de contrôle Island
   'dock.startButton': 'launcher',    // launcher (menu Démarrer Island) | windows (menu Démarrer de Windows)
   'dock.winKey': true,               // la touche Windows seule ouvre le menu Island
+  'dock.genie': true,                // effet Génie : la fenêtre est aspirée dans son icône quand on la réduit
+  'dock.previews': true,             // aperçu des fenêtres au survol d'une icône
 
   // Curseurs Island (remplacent ceux de Windows)
   'cursor.enabled': false,

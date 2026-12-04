@@ -394,6 +394,308 @@ namespace IslandDock {
     }
   }
 
+  // =====================================================================
+  //  Fil d'affichage d'Island côté Windows : effet Génie + aperçus des fenêtres.
+  //  Les deux utilisent les vignettes en direct de Windows (DWM), celles de la barre
+  //  des tâches : elles marchent aussi pour les fenêtres réduites.
+  // =====================================================================
+  public static class Ui {
+    [StructLayout(LayoutKind.Sequential)] public struct R { public int l, t, r, b; }
+    [StructLayout(LayoutKind.Sequential)] struct PT { public int x, y; }
+    [StructLayout(LayoutKind.Sequential)] struct MSG { public IntPtr h; public uint msg; public IntPtr w, l; public uint time; public PT pt; }
+    [StructLayout(LayoutKind.Sequential)] struct WPL { public int length, flags, showCmd; public PT min, max; public R normal; }
+    [StructLayout(LayoutKind.Sequential)] struct MI { public int cbSize; public R mon, work; public uint flags; }
+    [StructLayout(LayoutKind.Sequential)] struct TP { public uint flags; public R dst, src; public byte opacity; public int visible, clientOnly; }
+    [StructLayout(LayoutKind.Sequential)] struct MARGINS { public int l, r, t, b; }
+    [StructLayout(LayoutKind.Sequential)] struct SZ { public int cx, cy; }
+    [StructLayout(LayoutKind.Sequential)] struct ANIM { public int cbSize, minAnimate; }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct WC {
+      public int cbSize; public uint style; public IntPtr proc; public int clsExtra, wndExtra;
+      public IntPtr inst, icon, cursor, bg; public string menu, cls; public IntPtr iconSm;
+    }
+    delegate IntPtr WndProcD(IntPtr h, uint m, IntPtr w, IntPtr l);
+    delegate void EvProcD(IntPtr hook, uint ev, IntPtr h, int obj, int child, uint thread, uint time);
+
+    [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint a, uint b, IntPtr mod, EvProcD fn, uint pid, uint tid, uint flags);
+    [DllImport("user32.dll")] static extern int GetMessage(out MSG m, IntPtr h, uint a, uint b);
+    [DllImport("user32.dll")] static extern bool PeekMessage(out MSG m, IntPtr h, uint a, uint b, uint remove);
+    [DllImport("user32.dll")] static extern bool TranslateMessage(ref MSG m);
+    [DllImport("user32.dll")] static extern IntPtr DispatchMessage(ref MSG m);
+    [DllImport("user32.dll")] static extern bool PostThreadMessage(uint tid, uint m, IntPtr w, IntPtr l);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern ushort RegisterClassEx(ref WC wc);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateWindowEx(uint ex, string cls, string title, uint style, int x, int y, int w, int h, IntPtr parent, IntPtr menu, IntPtr inst, IntPtr param);
+    [DllImport("user32.dll")] static extern bool DestroyWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint f);
+    [DllImport("user32.dll")] static extern IntPtr DefWindowProc(IntPtr h, uint m, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern bool GetWindowPlacement(IntPtr h, ref WPL p);
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromRect(ref R r, uint f);
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, uint f);
+    [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr m, ref MI mi);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out R r);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint f);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr h, out int pid);
+    [DllImport("user32.dll")] static extern IntPtr LoadCursor(IntPtr inst, int id);
+    [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint a, uint b, ref ANIM p, uint f);
+    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
+    [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandle(string n);
+    [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+    [DllImport("gdi32.dll")] static extern IntPtr GetStockObject(int i);
+    [DllImport("dwmapi.dll")] static extern int DwmRegisterThumbnail(IntPtr dest, IntPtr src, out IntPtr thumb);
+    [DllImport("dwmapi.dll")] static extern int DwmUnregisterThumbnail(IntPtr thumb);
+    [DllImport("dwmapi.dll")] static extern int DwmUpdateThumbnailProperties(IntPtr thumb, ref TP p);
+    [DllImport("dwmapi.dll")] static extern int DwmQueryThumbnailSourceSize(IntPtr thumb, out SZ s);
+    [DllImport("dwmapi.dll")] static extern int DwmExtendFrameIntoClientArea(IntPtr h, ref MARGINS m);
+    [DllImport("dwmapi.dll")] static extern int DwmFlush();
+
+    const string CLS = "IslandDockUi";
+    const uint EX = 0x08000000 | 0x80 | 0x8;     // pas d'activation · pas dans la barre · toujours au-dessus
+    const uint POPUP = 0x80000000;
+    static readonly IntPtr TOPMOST = new IntPtr(-1);
+
+    static System.Threading.Thread th;
+    static uint tid;
+    static IntPtr hInst, hook;
+    static int parentPid, ownPid;
+    static WndProcD wndProc = WndProc;           // gardés en mémoire
+    static EvProcD evProc = OnEvent;
+    static readonly System.Collections.Concurrent.ConcurrentQueue<Action> queue = new System.Collections.Concurrent.ConcurrentQueue<Action>();
+
+    static void Emit(string json) {
+      System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { lock (Console.Out) { Console.Out.WriteLine(json); Console.Out.Flush(); } } catch { } });
+    }
+    static void Err(Exception e) { Emit("{\"type\":\"error\",\"message\":\"affichage : " + e.Message.Replace("\\", "/").Replace("\"", "'") + "\"}"); }
+
+    public static void Start(int ignorePid) {
+      if (th != null) return;
+      parentPid = ignorePid;
+      ownPid = System.Diagnostics.Process.GetCurrentProcess().Id;
+      var ready = new System.Threading.ManualResetEvent(false);
+      th = new System.Threading.Thread(() => {
+        try { SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch { }   // pixels réels, sur chaque écran
+        tid = GetCurrentThreadId();
+        hInst = GetModuleHandle(null);
+        MSG m;
+        PeekMessage(out m, IntPtr.Zero, 0, 0, 0);                         // crée la file de messages
+        var wc = new WC();
+        wc.cbSize = Marshal.SizeOf(typeof(WC));
+        wc.proc = Marshal.GetFunctionPointerForDelegate(wndProc);
+        wc.inst = hInst; wc.bg = GetStockObject(4); wc.cursor = LoadCursor(IntPtr.Zero, 32512); wc.cls = CLS;
+        RegisterClassEx(ref wc);
+        hook = SetWinEventHook(0x16, 0x17, IntPtr.Zero, evProc, 0, 0, 0);   // réduction : début / fin
+        ready.Set();
+        while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0) {
+          if (m.h == IntPtr.Zero && m.msg == 0x8001) {
+            Action a;
+            while (queue.TryDequeue(out a)) { try { a(); } catch (Exception e) { Err(e); } }
+            continue;
+          }
+          TranslateMessage(ref m); DispatchMessage(ref m);
+        }
+      });
+      th.IsBackground = true;
+      th.SetApartmentState(System.Threading.ApartmentState.STA);
+      th.Start();
+      ready.WaitOne(3000);
+    }
+    static void Post(Action a) { queue.Enqueue(a); PostThreadMessage(tid, 0x8001, IntPtr.Zero, IntPtr.Zero); }
+
+    static IntPtr NewOverlay(int x, int y, int w, int h) {
+      IntPtr ov = CreateWindowEx(EX, CLS, "", POPUP, x, y, Math.Max(1, w), Math.Max(1, h), IntPtr.Zero, IntPtr.Zero, hInst, IntPtr.Zero);
+      if (ov == IntPtr.Zero) return ov;
+      var mg = new MARGINS(); mg.l = mg.r = mg.t = mg.b = -1;
+      DwmExtendFrameIntoClientArea(ov, ref mg);                          // fond transparent
+      return ov;
+    }
+    static void Front(IntPtr ov) { ShowWindow(ov, 4); SetWindowPos(ov, TOPMOST, 0, 0, 0, 0, 0x13); }
+
+    static Dictionary<IntPtr, long> pvMap = new Dictionary<IntPtr, long>();
+    static IntPtr WndProc(IntPtr h, uint m, IntPtr w, IntPtr l) {
+      if (m == 0x21) return new IntPtr(3);                                 // WM_MOUSEACTIVATE : ne pas prendre le focus
+      long src;
+      if (m == 0x202 && pvMap.TryGetValue(h, out src)) Emit("{\"type\":\"thumbclick\",\"hwnd\":" + src + "}");
+      if (m == 0x208 && pvMap.TryGetValue(h, out src)) Emit("{\"type\":\"thumbclose\",\"hwnd\":" + src + "}");
+      return DefWindowProc(h, m, w, l);
+    }
+
+    // ------------------------- Aperçus au survol -------------------------
+    static List<IntPtr> pvWins = new List<IntPtr>();
+    static List<IntPtr> pvThumbs = new List<IntPtr>();
+    // d = [fenêtre, gauche, haut, droite, bas] × n, en pixels réels
+    public static void Preview(long[] d) { long[] copy = d == null ? new long[0] : (long[])d.Clone(); Post(() => ShowPreview(copy)); }
+    static void ClearPreview() {
+      foreach (var t in pvThumbs) DwmUnregisterThumbnail(t);
+      foreach (var w in pvWins) DestroyWindow(w);
+      pvThumbs.Clear(); pvWins.Clear(); pvMap.Clear();
+    }
+    static void ShowPreview(long[] d) {
+      ClearPreview();
+      for (int i = 0; i + 4 < d.Length; i += 5) {
+        IntPtr src = new IntPtr(d[i]);
+        if (!IsWindow(src)) continue;
+        int x = (int)d[i + 1], y = (int)d[i + 2], w = (int)(d[i + 3] - d[i + 1]), h = (int)(d[i + 4] - d[i + 2]);
+        if (w < 8 || h < 8) continue;
+        IntPtr ov = NewOverlay(x, y, w, h);
+        if (ov == IntPtr.Zero) continue;
+        IntPtr tb;
+        if (DwmRegisterThumbnail(ov, src, out tb) != 0) { DestroyWindow(ov); continue; }
+        SZ sz; DwmQueryThumbnailSourceSize(tb, out sz);
+        if (sz.cx <= 0 || sz.cy <= 0) { DwmUnregisterThumbnail(tb); DestroyWindow(ov); continue; }
+        double k = Math.Min(w / (double)sz.cx, h / (double)sz.cy);
+        int dw = (int)(sz.cx * k), dh = (int)(sz.cy * k);
+        var p = new TP();
+        p.flags = 1 | 4 | 8 | 0x10;
+        p.dst.l = (w - dw) / 2; p.dst.t = (h - dh) / 2; p.dst.r = p.dst.l + dw; p.dst.b = p.dst.t + dh;
+        p.opacity = 255; p.visible = 1; p.clientOnly = 0;
+        DwmUpdateThumbnailProperties(tb, ref p);
+        Front(ov);
+        pvWins.Add(ov); pvThumbs.Add(tb); pvMap[ov] = d[i];
+      }
+    }
+
+    // ------------------------------ Génie --------------------------------
+    public static volatile bool GenieOn = false;
+    static int origAnim = -1;
+    static readonly object lk = new object();
+    static Dictionary<long, R> targets = new Dictionary<long, R>();
+    static R fallback;
+    // Les réductions de Windows sont coupées (sinon deux animations) et remises en quittant
+    public static void SetGenie(bool on) {
+      var a = new ANIM(); a.cbSize = 8;
+      if (on) {
+        if (origAnim < 0) { SystemParametersInfo(0x48, 8, ref a, 0); origAnim = a.minAnimate; }
+        a.minAnimate = 0; SystemParametersInfo(0x49, 8, ref a, 2);
+      } else if (origAnim >= 0) {
+        a.minAnimate = origAnim; SystemParametersInfo(0x49, 8, ref a, 2); origAnim = -1;
+      }
+      GenieOn = on;
+    }
+    // d = [fenêtre, gauche, haut, droite, bas] × n : l'icône du dock de chaque fenêtre
+    public static void SetTargets(long[] d, long[] fb) {
+      lock (lk) {
+        targets.Clear();
+        if (d != null) for (int i = 0; i + 4 < d.Length; i += 5) { var r = new R(); r.l = (int)d[i + 1]; r.t = (int)d[i + 2]; r.r = (int)d[i + 3]; r.b = (int)d[i + 4]; targets[d[i]] = r; }
+        if (fb != null && fb.Length == 4) { fallback.l = (int)fb[0]; fallback.t = (int)fb[1]; fallback.r = (int)fb[2]; fallback.b = (int)fb[3]; }
+      }
+    }
+    static bool TargetFor(IntPtr h, out R r) {
+      lock (lk) {
+        if (targets.TryGetValue(h.ToInt64(), out r)) return true;
+        r = fallback; return fallback.r > fallback.l;
+      }
+    }
+    static string Cls(IntPtr h) { var s = new StringBuilder(256); GetClassName(h, s, 256); return s.ToString(); }
+
+    static uint lastEv; static int burst;
+    static void OnEvent(IntPtr hk, uint ev, IntPtr h, int obj, int child, uint thread, uint time) {
+      if (!GenieOn || obj != 0 || h == IntPtr.Zero) return;
+      if (time - lastEv < 220) burst++; else burst = 0;               // « tout réduire » : pas d'animation
+      lastEv = time;
+      if (burst >= 2) return;
+      if (GetAncestor(h, 2) != h) return;
+      int pid; GetWindowThreadProcessId(h, out pid);
+      if (pid == parentPid || pid == ownPid) return;
+      string cls = Cls(h);
+      if (cls == "Shell_TrayWnd" || cls == "Progman" || cls == "WorkerW") return;
+      R icon;
+      if (!TargetFor(h, out icon)) return;
+      try {
+        if (ev == 0x16) { R w = NormalRect(h); if (w.r - w.l >= 80 && w.b - w.t >= 60) Animate(h, w, icon, false, null); }
+        else RestoreAnim(h, icon, cls);
+      } catch (Exception e) { Err(e); }
+    }
+    // Position de la fenêtre juste avant sa réduction (agrandie : toute la zone de travail)
+    static R NormalRect(IntPtr h) {
+      var wp = new WPL(); wp.length = Marshal.SizeOf(typeof(WPL));
+      GetWindowPlacement(h, ref wp);
+      R r = wp.normal;
+      var mi = new MI(); mi.cbSize = Marshal.SizeOf(typeof(MI));
+      GetMonitorInfo(MonitorFromRect(ref r, 2), ref mi);
+      int ox = mi.work.l - mi.mon.l, oy = mi.work.t - mi.mon.t;
+      r.l += ox; r.r += ox; r.t += oy; r.b += oy;
+      if ((wp.flags & 2) != 0) r = mi.work;                               // était agrandie
+      return r;
+    }
+    // Rouvrir : la fenêtre (déjà rouverte par Windows) est mise hors de vue le temps de l'animation
+    static void RestoreAnim(IntPtr h, R icon, string cls) {
+      if (cls == "ApplicationFrameWindow" || cls.StartsWith("Windows.UI.Core")) return;
+      R w;
+      if (!GetWindowRect(h, out w) || w.r - w.l < 80 || w.b - w.t < 60) return;
+      var mi = new MI(); mi.cbSize = Marshal.SizeOf(typeof(MI));
+      GetMonitorInfo(MonitorFromWindow(h, 2), ref mi);
+      const uint F = 0x0001 | 0x0004 | 0x0010 | 0x0200 | 0x4000;        // garder taille, ordre, focus · sans attendre l'appli
+      bool moved = SetWindowPos(h, IntPtr.Zero, w.l, mi.mon.b + 200, 0, 0, F);
+      try { Animate(h, w, icon, true, () => { if (moved) { SetWindowPos(h, IntPtr.Zero, w.l, w.t, 0, 0, F); moved = false; } }); }
+      finally { if (moved) SetWindowPos(h, IntPtr.Zero, w.l, w.t, 0, 0, F); }
+    }
+
+    static double Cl(double x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
+    static double Sm(double x) { x = Cl(x); return x * x * (3 - 2 * x); }
+    static double Lerp(double a, double b, double t) { return a + (b - a) * t; }
+
+    // L'animation : la fenêtre découpée en bandes horizontales, chacune déformée vers l'icône
+    static void Animate(IntPtr src, R w, R icon, bool reverse, Action beforeEnd) {
+      R u;
+      u.l = Math.Min(w.l, icon.l) - 4; u.t = Math.Min(w.t, icon.t) - 4;
+      u.r = Math.Max(w.r, icon.r) + 4; u.b = Math.Max(w.b, icon.b) + 4;
+      IntPtr ov = NewOverlay(u.l, u.t, u.r - u.l, u.b - u.t);
+      if (ov == IntPtr.Zero) { if (beforeEnd != null) beforeEnd(); return; }
+      const int N = 36;
+      var th = new IntPtr[N];
+      try {
+        for (int i = 0; i < N; i++) if (DwmRegisterThumbnail(ov, src, out th[i]) != 0) return;
+        SZ sz; DwmQueryThumbnailSourceSize(th[0], out sz);
+        if (sz.cx <= 0 || sz.cy <= 0) return;
+        Frame(th, sz, w, icon, u, reverse ? 1 : 0);
+        Front(ov);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        double dur = reverse ? 360 : 430;
+        while (true) {
+          double p = Math.Min(1, sw.ElapsedMilliseconds / dur);
+          Frame(th, sz, w, icon, u, reverse ? 1 - p : p);
+          DwmFlush();
+          if (p >= 1) break;
+        }
+        if (beforeEnd != null) { beforeEnd(); beforeEnd = null; DwmFlush(); }
+      } finally {
+        if (beforeEnd != null) beforeEnd();
+        foreach (var t in th) if (t != IntPtr.Zero) DwmUnregisterThumbnail(t);
+        DestroyWindow(ov);
+      }
+    }
+    // t = 0 : la fenêtre ; t = 1 : aspirée dans l'icône
+    static void Frame(IntPtr[] th, SZ sz, R w, R ic, R u, double t) {
+      int N = th.Length;
+      double H = w.b - w.t;
+      double icx = (ic.l + ic.r) / 2.0, icw = Math.Max(6, (ic.r - ic.l) * 0.6), ict = ic.t + (ic.b - ic.t) * 0.4;
+      double bend = Sm(t / 0.45);                 // 1er temps : le bas se resserre vers l'icône
+      double slide = Cl((t - 0.18) / 0.82);       // 2e temps : la fenêtre glisse dedans
+      double span = ict - w.t;
+      for (int i = 0; i < N; i++) {
+        double v0 = (double)i / N, v1 = (double)(i + 1) / N;
+        double y0 = Lerp(w.t + v0 * H, ict, Math.Pow(Cl(slide * 1.45 - (1 - v0) * 0.45), 2));
+        double y1 = Lerp(w.t + v1 * H, ict, Math.Pow(Cl(slide * 1.45 - (1 - v1) * 0.45), 2));
+        double ym = (y0 + y1) / 2;
+        double k = Math.Abs(span) > 1 ? Sm((ym - w.t) / span) : 1;
+        double f = Cl(bend * k + slide * slide * (1 - k));
+        double l = Lerp(w.l, icx - icw / 2, f), r = Lerp(w.r, icx + icw / 2, f);
+        var p = new TP();
+        p.flags = 1 | 2 | 4 | 8 | 0x10;
+        p.src.l = 0; p.src.r = sz.cx;
+        p.src.t = (int)Math.Round(v0 * sz.cy); p.src.b = Math.Max(p.src.t + 1, (int)Math.Round(v1 * sz.cy));
+        int dt = (int)Math.Floor(y0 - u.t), db = (int)Math.Ceiling(y1 - u.t);
+        p.dst.l = (int)Math.Round(l - u.l); p.dst.r = (int)Math.Round(r - u.l);
+        p.dst.t = dt; p.dst.b = Math.Max(dt + 1, db);
+        p.opacity = (byte)Math.Round(255 * (1 - 0.7 * Sm((t - 0.82) / 0.18)));
+        p.visible = (r - l >= 1 && y1 - y0 > 0.15) ? 1 : 0;
+        p.clientOnly = 0;
+        DwmUpdateThumbnailProperties(th[i], ref p);
+      }
+    }
+  }
+
   // ---------- Touche Windows : ouvre le menu Démarrer d'Island ----------
   // Un « crochet » clavier repère la touche Windows pressée SEULE. Les raccourcis (Windows + E,
   // Windows + D…) passent normalement. Pour que Windows n'ouvre pas son propre menu, on glisse
@@ -548,6 +850,7 @@ function End-Peek {
 }
 function Restore-Taskbar {
   Remove-AppBar
+  try { [IslandDock.Ui]::SetGenie($false); [IslandDock.Ui]::Preview(@()) } catch { }
   if ($script:peeking) { $script:peeking = $false }
   [IslandDock.Native]::TrayTransparent($false)
   $script:replace = $false
@@ -561,6 +864,8 @@ function Restore-Taskbar {
   }
 }
 
+# Fil d'affichage (effet Génie, aperçus des fenêtres)
+try { [IslandDock.Ui]::Start($ParentPid) } catch { Write-Json @{ type = 'error'; message = "affichage : $($_.Exception.Message)" } }
 $stdin = New-Object System.IO.StreamReader([Console]::OpenStandardInput())
 $pending = $stdin.ReadLineAsync()
 # Ce PC a-t-il une batterie ? (sinon : PC fixe, on n'affiche pas de batterie)
@@ -689,6 +994,12 @@ try {
             # Réservations laissées par une session précédente d'Island (fermeture forcée…)
             foreach ($h in @($c.hwnds)) { if ($h) { [IslandDock.Native]::AppBarRemoveAware([long]$h) } }
           }
+          'genie'    { [IslandDock.Ui]::SetGenie([bool]$c.on) }
+          'genieTargets' {
+            $fb = $null; if ($c.fallback) { $fb = [long[]]@($c.fallback) }
+            [IslandDock.Ui]::SetTargets([long[]]@($c.data), $fb)
+          }
+          'preview'  { [IslandDock.Ui]::Preview([long[]]@($c.slots)) }
           'workarea' {
             $r = $c.rect
             $script:waRect = $r
