@@ -165,3 +165,9 @@ body.full .zone-right { justify-self: end; }
 .wg.timer .wg-btn { display: flex; }
 .wg-btn::before { content: ''; width: 9px; height: 10px; border-left: 3px solid #fff; border-right: 3px solid #fff; box-sizing: border-box; }
 .wg.paused .wg-btn::before { width: 0; height: 0; border: none; border-left: 9px solid #fff; border-top: 6px solid transparent; border-bottom: 6px solid transparent; margin-left: 2px; }
+
+/* Mise à jour prête : flèche verte dans la zone système */
+.dock-upd { color: #30d158; }
+.dock-upd svg { stroke: #30d158; stroke-width: 2.6; }
+.dock-upd:not([hidden]) { animation: updPulse 2s ease-in-out infinite; border-radius: 8px; }
+@keyframes updPulse { 50% { background: rgba(48,209,88,.22); } }

@@ -260,3 +260,14 @@ $('wg').addEventListener('click', () => {
   if (widgetKind === 'music') api.sideCmd({ media: 'toggle' });
   else if (widgetKind === 'timer') api.sideCmd({ timer: 'toggle' });
 });
+
+// Mise à jour prête : flèche verte, un clic installe et relance Island
+function dockUpdate(v) {
+  if (!v) return;
+  const b = $('dock-upd');
+  b.hidden = false;
+  b.title = `Installer Island ${v} et relancer`;
+}
+$('dock-upd').addEventListener('click', () => { $('dock-upd').disabled = true; api.appAction('install-update'); });
+if (api.onUpdate) api.onUpdate(dockUpdate);
+if (api.appInfo) api.appInfo().then((i) => { if (i && i.updateReady) dockUpdate(i.updateReady); }).catch(() => { });

@@ -192,7 +192,7 @@ function setupUpdates() {
     setUpdateStatus('ready');
     log('[maj] version', i.version, 'prête');
     refreshTray();
-    if (win && !win.isDestroyed()) win.webContents.send('update:ready', i.version);
+    broadcast('update:ready', i.version);   // pilule et dock : bouton « Mettre à jour » visible
     try {
       new Notification({ title: `Island ${i.version} est prête`,
         body: 'Elle s\'installera toute seule dès que tu ne touches plus au PC pendant 2 minutes (ou clique ici pour l\'installer maintenant).',

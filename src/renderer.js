@@ -336,6 +336,19 @@ function chime(kind) {
   } catch { }
 }
 
+// ================= Mise à jour prête =================
+// Bouton vert « Mettre à jour » dans la pilule + une alerte, en plus de l'installation automatique
+function updateReady(v) {
+  if (!v) return;
+  const b = $('upd-btn');
+  b.hidden = false;
+  b.title = `Installer Island ${v} et relancer (sinon elle s'installe seule au prochain démarrage)`;
+  showAlert('⬆', `Island ${v} est prête`, null, 'info', { sub: 'Clique sur la flèche verte ⬆ pour l\'installer', duration: 9000 });
+}
+$('upd-btn').addEventListener('click', (e) => { e.stopPropagation(); $('upd-btn').classList.add('busy'); api.appAction('install-update'); });
+api.onUpdate(updateReady);
+api.appInfo().then((i) => { if (i && i.updateReady) updateReady(i.updateReady); }).catch(() => { });
+
 function showAlert(icon, text, tab, kind, opts = {}) {
   // Pilule ouverte : on ne la déforme pas, un petit son suffit
   if (pill.classList.contains('open')) { if (opts.sound !== false) chime(kind); return; }
@@ -863,10 +876,7 @@ setTimeout(() => api.notifList().then((l) => { if (l && l.length && !notifList.l
 setInterval(renderNotifs, 60000);
 
 // ================= Mise à jour prête =================
-api.onUpdate((version) => {
-  showAlert('⬆️', `Island ${version} est prête`, null, 'water',
-    { sub: "Elle s'installe quand tu quittes Island (ou via l'icône)", duration: 10000 });
-});
+// (mise à jour prête : voir updateReady plus haut)
 
 // ================= Clic droit : menu (Quitter, journal, démarrage…) =================
 pill.addEventListener('contextmenu', (e) => {

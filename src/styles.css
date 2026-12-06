@@ -585,3 +585,14 @@ body.pos-right .island { left: auto; right: 8px; transform: none; }
 
 /* Clic à travers la pilule : presque invisible, les clics passent derrière */
 .island.ghost { opacity: .18 !important; transition: opacity .12s; }
+
+/* Mise à jour prête : flèche verte bien visible à côté des réglages */
+.upd-btn { width: 26px; height: 26px; border-radius: 50%; border: none; cursor: pointer; padding: 0; flex: none;
+  background: #30d158; display: flex; align-items: center; justify-content: center; margin-right: 2px;
+  animation: updPulse 2s ease-in-out infinite; }
+.upd-btn svg { width: 14px; height: 14px; fill: none; stroke: #062b12; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.upd-btn:hover { background: #4be070; }
+.upd-btn.busy svg { animation: updUp .8s ease-in-out infinite; }
+.upd-btn[hidden] { display: none; }
+@keyframes updPulse { 50% { box-shadow: 0 0 0 4px rgba(48,209,88,.3); } }
+@keyframes updUp { 50% { transform: translateY(-3px); } }
