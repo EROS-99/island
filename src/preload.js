@@ -89,6 +89,7 @@ contextBridge.exposeInMainWorld('islandApi', {
   launcherSearch: (q) => ipcRenderer.send('launcher:search', q),
   launcherPower: (a) => ipcRenderer.send('launcher:power', a),
   onLauncherResults: (cb) => ipcRenderer.on('launcher:results', (_e, r) => cb(r)),
+  onLauncherReset: (cb) => ipcRenderer.on('launcher:reset', () => cb()),
   dockSys: (what) => ipcRenderer.send('dock:sys', what),
   dockVolume: (v) => ipcRenderer.send('dock:volume', v),
   onDockSys: (cb) => ipcRenderer.on('dock:sysState', (_e, st) => cb(st)),

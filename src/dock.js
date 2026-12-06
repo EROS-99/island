@@ -141,7 +141,8 @@ function resolve(p) {
       const l = shell.readShortcutLink(p);
       // Applis qui passent par un lanceur (Discord, Teams…) : « Update.exe --processStart Discord.exe »
       const ps = /--processStart\s+"?([^"\s]+\.exe)/i.exec(l.args || '');
-      return { exe: l.target || '', icon: l.icon || '', iconIndex: Number.isFinite(l.iconIndex) ? l.iconIndex : 0, match: ps ? ps[1].toLowerCase() : '' };
+      return { exe: l.target || '', icon: l.icon || '', iconIndex: Number.isFinite(l.iconIndex) ? l.iconIndex : 0, match: ps ? ps[1].toLowerCase() : '',
+        aumid: l.appUserModelId || '' };
     } catch { }
   }
   return { exe: p, icon: '', iconIndex: 0 };
@@ -212,7 +213,8 @@ async function iconFor(p) {
 // ---------- Ce que le dock affiche ----------
 // Une fenêtre appartient-elle à cette épingle ? (même programme, lanceur, ou appli du Store)
 const GENERIC_EXE = new Set(['update.exe', 'launcher.exe', 'app.exe', 'electron.exe', 'java.exe', 'javaw.exe', 'python.exe',
-  'pythonw.exe', 'cmd.exe', 'powershell.exe', 'rundll32.exe', 'dllhost.exe', 'applicationframehost.exe', 'chrome_proxy.exe']);
+  'pythonw.exe', 'cmd.exe', 'powershell.exe', 'rundll32.exe', 'dllhost.exe', 'applicationframehost.exe', 'chrome_proxy.exe',
+  'brave_proxy.exe', 'msedge_proxy.exe']);
 function pinMatches(p, w) {
   const we = norm(w.exe);
   if (!we) return false;
@@ -230,11 +232,24 @@ function pinMatches(p, w) {
   return false;
 }
 
+// Appli web installée depuis un navigateur (YouTube depuis Brave…) : identifiant « …_crx_… »
+const isWebApp = (w) => /_crx_/i.test(w.aumid || '');
+const pinAumid = (p) => norm(p.aumid || (p.appId && p.appId.includes('_crx_') ? p.appId : '') || '');
 async function state() {
   const items = [];
   const used = new Set();
+  // 1) Même identifiant d'appli que l'épingle : c'est forcément elle (comme la barre Windows)
+  const byAumid = new Map();
   for (const p of pins) {
-    const wins = windows.filter((w) => !used.has(w.hwnd) && pinMatches(p, w));
+    const id = pinAumid(p);
+    if (!id) continue;
+    for (const w of windows) if (!used.has(w.hwnd) && norm(w.aumid) === id) { used.add(w.hwnd); if (!byAumid.has(p.id)) byAumid.set(p.id, []); byAumid.get(p.id).push(w); }
+  }
+  for (const p of pins) {
+    // 2) Sinon par programme… sauf les applis web, qui ne vont jamais dans l'icône du navigateur
+    // (une épingle d'appli web ne prend que ses propres fenêtres, jamais celles du navigateur)
+    const webPin = /_crx_/i.test(pinAumid(p));
+    const wins = (byAumid.get(p.id) || []).concat(webPin ? [] : windows.filter((w) => !used.has(w.hwnd) && !isWebApp(w) && pinMatches(p, w)));
     wins.forEach((w) => used.add(w.hwnd));
     items.push({
       key: 'pin:' + p.id, pinId: p.id, name: p.name, pinned: true,
@@ -246,15 +261,16 @@ async function state() {
   const groups = new Map();
   for (const w of windows) {
     if (used.has(w.hwnd)) continue;
-    const k = norm(w.exe) || 'hwnd:' + w.hwnd;
+    const k = isWebApp(w) ? 'aumid:' + norm(w.aumid) : norm(w.exe) || 'hwnd:' + w.hwnd;
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(w);
   }
   for (const [k, wins] of groups) {
     const exe = wins[0].exe;
+    const web = k.startsWith('aumid:');
     items.push({
-      key: 'run:' + k, exe, name: exe ? path.basename(exe).replace(/\.exe$/i, '') : wins[0].title, pinned: false,
-      icon: await bestIcon(exe, null), windows: wins.map(slim), active: wins.some((w) => w.active)
+      key: 'run:' + k, exe, name: web ? (wins[0].title.split(/ [-–—] /).pop() || wins[0].title) : exe ? path.basename(exe).replace(/\.exe$/i, '') : wins[0].title, pinned: false,
+      icon: (web && windowIcons.get(k)) || await bestIcon(exe, null), windows: wins.map(slim), active: wins.some((w) => w.active)
     });
   }
   return {
@@ -622,9 +638,10 @@ function onBridgeEvent(ev) {
       sys.battery = !!ev.battery;
       if (settings.get('dock.replace')) send({ cmd: 'replace', on: true });
       send({ cmd: 'winkey', on: !!settings.get('dock.winKey') });
-      send({ cmd: 'genie', on: !!settings.get('dock.genie') });
+      send({ cmd: 'genie', on: settings.get('dock.minAnim') === 'glide' });
       if (pins.some((p) => p.appId)) send({ cmd: 'apps' });   // noms et icônes des applis du Store épinglées
       setTimeout(() => { startNet(); netSend({ cmd: 'state' }); }, 6000);   // centre de contrôle prêt d'avance
+      setTimeout(() => { if (win) ensureLauncher(); }, 4000);                // menu Démarrer prêt d'avance
       genieSig = '';
       sendGenieTargets();
       reservedFor = '';
@@ -682,7 +699,7 @@ function onBridgeEvent(ev) {
       shellIcons.set(ev.path, ev.png ? 'data:image/png;base64,' + ev.png : null);
       if (ev.png) push();
     } else if (ev.type === 'icon') {
-      if (ev.png) { windowIcons.set(norm(ev.exe), 'data:image/png;base64,' + ev.png); push(); }
+      if (ev.png) { windowIcons.set(ev.aumid ? 'aumid:' + norm(ev.aumid) : norm(ev.exe), 'data:image/png;base64,' + ev.png); push(); }
     } else if (ev.type === 'workarea') {
       log('[dock] zone de travail', ev.on ? 'réglée directement' : 'remise à la normale', '(pixels :', ev.result + ')');
     } else if (ev.type === 'thumbclick') {
@@ -897,44 +914,55 @@ function sendLauncher() {
   if (launcherWin && !launcherWin.isDestroyed()) launcherWin.webContents.send('launcher:data', launcherData());
 }
 
-function openLauncher(fromKey) {
-  if (launcherWin) { closeLauncher(); return; }
-  if (!win) return;
-  closeOverflow();
-  closeCC();
-  const db = win.getBounds();
-  const disp = screen.getDisplayMatching(db);
-  const area = disp.bounds;
-  const W = 640;
-  const H = Math.max(420, Math.min(720, db.y - area.y - 24));
-  const x = Math.round(area.x + (area.width - W) / 2);
+// Le menu est préparé d'avance et caché au lieu d'être fermé : il s'affiche tout de suite,
+// même après une longue pause (le recréer prenait 0,5 à 1 s).
+let launcherShown = false;
+let launcherOpenedAt = 0;
+function ensureLauncher() {
+  if (launcherWin && !launcherWin.isDestroyed()) return launcherWin;
   launcherWin = new BrowserWindow({
-    x, y: db.y - H - 10, width: W, height: H,
-    frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false,
+    width: 640, height: 600, frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false,
     skipTaskbar: true, alwaysOnTop: true, show: false, hasShadow: false,
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false }
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false }
   });
   launcherWin.setAlwaysOnTop(true, 'pop-up-menu');
   launcherWin.loadFile(path.join(__dirname, 'launcher.html'));
-  launcherWin.once('ready-to-show', () => {
-    if (!launcherWin) return;
+  launcherWin.on('blur', () => { if (launcherShown && Date.now() - launcherOpenedAt > 300) closeLauncher(); });
+  launcherWin.on('closed', () => { launcherWin = null; launcherShown = false; });
+  return launcherWin;
+}
+function openLauncher(fromKey) {
+  if (launcherShown) { closeLauncher(); return; }
+  if (!win) return;
+  closeOverflow();
+  closeCC();
+  hidePreview();
+  const db = win.getBounds();
+  const area = screen.getDisplayMatching(db).bounds;
+  const W = 640;
+  const H = Math.max(420, Math.min(720, db.y - area.y - 24));
+  const lw = ensureLauncher();
+  lw.setBounds({ x: Math.round(area.x + (area.width - W) / 2), y: db.y - H - 10, width: W, height: H });
+  launcherShown = true;
+  launcherOpenedAt = Date.now();
+  const go = () => {
+    if (!launcherShown || !launcherWin) return;
+    launcherWin.webContents.send('launcher:reset');
     sendLauncher();
     launcherWin.show();
     launcherWin.focus();
     // Ouvert au clavier : Windows peut refuser de lui donner la main, on la force
     if (fromKey) send({ cmd: 'activate', hwnd: hwndOf(launcherWin) });
-  });
-  let openedAt = Date.now();
-  launcherWin.on('blur', () => { if (Date.now() - openedAt > 300) closeLauncher(); });
-  launcherWin.on('closed', () => { launcherWin = null; });
+  };
+  if (lw.webContents.isLoading()) lw.webContents.once('did-finish-load', go); else go();
   // Listes rafraîchies à chaque ouverture (nouvelles applis, nouveaux fichiers)
   send({ cmd: 'apps' });
   loadUser();
   loadRecent().then(sendLauncher).catch(() => { });
 }
 function closeLauncher() {
-  if (launcherWin && !launcherWin.isDestroyed()) launcherWin.close();
-  launcherWin = null;
+  if (launcherWin && !launcherWin.isDestroyed() && launcherShown) launcherWin.hide();
+  launcherShown = false;
 }
 
 const findApp = (id) => (apps || []).find((x) => x.id === id);
@@ -1283,6 +1311,8 @@ function disable() {
   previewWin = null;
   closeOverflow();
   closeLauncher();
+  if (launcherWin && !launcherWin.isDestroyed()) launcherWin.destroy();
+  launcherWin = null;
   closeCC();
   if (sideWin && !sideWin.isDestroyed()) sideWin.close();
   sideWin = null;
@@ -1325,7 +1355,7 @@ function init(s, logger) {
     if (key === 'weather.place') refreshWeather();
     if (key === 'dock.startButton') push();
     if (key === 'dock.winKey') send({ cmd: 'winkey', on: !!value });
-    if (key === 'dock.genie') send({ cmd: 'genie', on: !!value });
+    if (key === 'dock.minAnim') send({ cmd: 'genie', on: value === 'glide' });
     if (key === 'dock.previews' && !value) hidePreview();
     if (key === 'dock.reserve') { reservedFor = ''; reserveSpace(lastDockHeight); }
     if (key === 'dock.replace') {

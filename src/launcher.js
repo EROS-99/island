@@ -388,5 +388,16 @@ api.onLauncher((d) => {
   sel = s; markSel();
 });
 window.addEventListener('focus', () => $('q').focus());
+// Le menu est réutilisé : à chaque ouverture, il repart de l'accueil
+api.onLauncherReset(() => {
+  $('q').value = '';
+  page = 0;
+  files = { q: '', items: [] };
+  closePop();
+  show('home');
+  const m = document.querySelector('.menu');
+  m.style.animation = 'none'; void m.offsetWidth; m.style.animation = '';
+  $('q').focus();
+});
 $('q').focus();
 render();

@@ -32,7 +32,7 @@ Write-Json @{ type = 'ready'; caps = $capsOn }
 
 $tick = 0
 while ($true) {
-  Start-Sleep -Milliseconds 60
+  Start-Sleep -Milliseconds 80
 
   # Verr. Maj : on regarde seulement si la touche est enfoncée (pas les autres touches)
   $down = ([Island.Keys]::GetAsyncKeyState($VK_CAPITAL) -band 0x8000) -ne 0

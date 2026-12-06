@@ -157,10 +157,10 @@ body.full .zone-right { justify-self: end; }
 .wg-txt small { font-size: 11px; color: #c7c7cc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
 .wg-eq { display: none; align-items: flex-end; gap: 2px; height: 14px; flex: none; }
 .wg.music .wg-eq { display: flex; }
-.wg-eq i { width: 3px; height: 4px; border-radius: 2px; background: #bf5af2; animation: eq2 1s ease-in-out infinite; animation-play-state: paused; }
+.wg-eq i { width: 3px; height: 14px; transform-origin: bottom; will-change: transform; border-radius: 2px; background: #bf5af2; animation: eq2 1s ease-in-out infinite; animation-play-state: paused; }
 .wg-eq i:nth-child(2) { animation-delay: -.3s; } .wg-eq i:nth-child(3) { animation-delay: -.6s; } .wg-eq i:nth-child(4) { animation-delay: -.15s; }
 .wg.playing .wg-eq i { animation-play-state: running; }
-@keyframes eq2 { 0%, 100% { height: 4px; } 50% { height: 14px; } }
+@keyframes eq2 { 0%, 100% { transform: scaleY(.28); } 50% { transform: scaleY(1); } }
 .wg-btn { display: none; width: 26px; height: 26px; border-radius: 50%; background: rgba(255,255,255,.14); flex: none; align-items: center; justify-content: center; }
 .wg.timer .wg-btn { display: flex; }
 .wg-btn::before { content: ''; width: 9px; height: 10px; border-left: 3px solid #fff; border-right: 3px solid #fff; box-sizing: border-box; }

@@ -139,7 +139,8 @@ $pending = $stdin.ReadLineAsync()
 # --- Musique « arrêtée » depuis Island : on la cache jusqu'à ce qu'elle reprenne vraiment ---
 $dismissId  = $null     # appli|titre|artiste de la musique arrêtée
 $dismissOff = $false    # vrai dès qu'on l'a vue en pause / arrêtée après le Stop
-$silent     = 0         # temps (en relevés de 500 ms) passé « en lecture » sans aucun son
+$silent     = 0         # secondes passées « en lecture » sans aucun son
+$peakTick   = $false
 $silentKey  = ''
 
 function Session-Id($s) {
@@ -198,7 +199,7 @@ while ($true) {
 
   # --- État de la musique (toutes les ~500 ms) ---
   if ($tick -le 0) {
-    $tick = 5
+    $tick = 4
     $fs = Get-ScreenState
     try {
       $s = Pick-Session
@@ -223,10 +224,14 @@ while ($true) {
         if ($id -ne $silentKey) { $silentKey = $id; $silent = 0 }
         $stale = $false
         if ($status -eq 'Playing') {
-          $peak = Get-Peak
-          if ($peak -ge 0 -and $peak -lt 0.0005) { $silent++ } elseif ($peak -ge 0.0005) { $silent = 0 }
-          if ($silent -ge 120) { $stale = $true }                   # 60 s de silence : on la cache
-          elseif ($silent -ge 20) { $status = 'Paused' }           # 10 s : affichée en pause
+          # Niveau sonore lu une fois par seconde (assez pour repérer un silence, sans charger le PC)
+          $peakTick = -not $peakTick
+          if ($peakTick) {
+            $peak = Get-Peak
+            if ($peak -ge 0 -and $peak -lt 0.0005) { $silent++ } elseif ($peak -ge 0.0005) { $silent = 0 }
+          }
+          if ($silent -ge 60) { $stale = $true }                    # 60 s de silence : on la cache
+          elseif ($silent -ge 10) { $status = 'Paused' }           # 10 s : affichée en pause
         } else { $silent = 0 }
       }
       if ($null -eq $s) { }
@@ -242,7 +247,7 @@ while ($true) {
           artist   = $p.Artist
           album    = $p.AlbumTitle
           status   = $status
-          silent   = [int]($silent / 2)
+          silent   = [int]$silent
           position = $tl.Position.TotalSeconds
           duration = $tl.EndTime.TotalSeconds
           updated  = $tl.LastUpdatedTime.ToUnixTimeMilliseconds()
@@ -266,5 +271,5 @@ while ($true) {
     }
   }
   $tick--
-  Start-Sleep -Milliseconds 100
+  Start-Sleep -Milliseconds 150
 }

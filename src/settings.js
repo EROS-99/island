@@ -43,7 +43,7 @@ const DEFAULTS = {
   'dock.controlCenter': true,        // clic sur Wi-Fi / son : centre de contrôle Island
   'dock.startButton': 'launcher',    // launcher (menu Démarrer Island) | windows (menu Démarrer de Windows)
   'dock.winKey': true,               // la touche Windows seule ouvre le menu Island
-  'dock.genie': true,                // effet Génie : la fenêtre est aspirée dans son icône quand on la réduit
+  'dock.minAnim': 'windows',         // réduire une fenêtre : windows (animation de Windows) | glide (Island : glisse vers l'icône)
   'dock.previews': true,             // aperçu des fenêtres au survol d'une icône
   // Cases du centre de contrôle (modifiables avec le crayon), dans l'ordre
   'cc.tiles': ['wifi', 'bt', 'hotspot', 'mute', 'capture', 'settings'],
@@ -140,6 +140,7 @@ const ENUMS = {
   'dock.startButton': ['launcher', 'windows'],
   'dock.layout': ['full', 'floating'],
   'island.passThrough': ['dwell', 'alt', 'always', 'off'],
+  'dock.minAnim': ['windows', 'glide'],
   'cursor.theme': ['blob', 'ghost', 'cat', 'neon', 'candy', 'flame', 'shadow', 'rolled', 'custom'],
   'cursor.size': [32, 48, 64, 96, 128]
 };

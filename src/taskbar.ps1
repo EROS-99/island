@@ -65,6 +65,7 @@ namespace IslandDock {
   public class Win {
     public long hwnd; public string title; public string exe; public int pid;
     public bool minimized; public bool active;
+    public string aumid;     // identifiant d'appli de Windows (sépare une appli web installée de son navigateur)
   }
 
   // ---------- Icônes en bonne qualité (comme le menu Démarrer), y compris applis du Store ----------
@@ -250,6 +251,38 @@ namespace IslandDock {
       return found;
     }
 
+    // Empreinte de la liste (pour n'envoyer que les changements) : calculée ici, bien plus vite qu'en PowerShell
+    public static string Sig(List<Win> l) {
+      var sb = new StringBuilder();
+      foreach (var w in l) sb.Append(w.hwnd).Append('|').Append(w.aumid).Append('|').Append(w.title).Append('|').Append(w.minimized).Append('|').Append(w.active).Append('\n');
+      return sb.ToString();
+    }
+    // Identifiant d'appli de la fenêtre (AppUserModelID) : c'est lui que Windows utilise pour grouper
+    // les fenêtres dans la barre des tâches (ex. YouTube installé depuis Brave ≠ Brave)
+    [ComImport, Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IPropStoreW { [PreserveSig] int GetCount(out uint c); [PreserveSig] int GetAt(uint i, out PKEYW k); [PreserveSig] int GetValue(ref PKEYW k, out PVW v); }
+    [StructLayout(LayoutKind.Sequential)] struct PKEYW { public Guid fmt; public int pid; }
+    [StructLayout(LayoutKind.Sequential)] struct PVW { public ushort vt, r1, r2, r3; public IntPtr p, p2; }
+    [DllImport("shell32.dll")] static extern int SHGetPropertyStoreForWindow(IntPtr h, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out IPropStoreW st);
+    [DllImport("ole32.dll")] static extern int PropVariantClear(ref PVW v);
+    static Dictionary<long, string> aumidCache = new Dictionary<long, string>();
+    static string Aumid(IntPtr h) {
+      string r;
+      if (aumidCache.TryGetValue(h.ToInt64(), out r)) return r;
+      r = "";
+      try {
+        Guid iid = typeof(IPropStoreW).GUID;
+        IPropStoreW st;
+        if (SHGetPropertyStoreForWindow(h, ref iid, out st) == 0 && st != null) {
+          var k = new PKEYW(); k.fmt = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"); k.pid = 5;
+          PVW v;
+          if (st.GetValue(ref k, out v) == 0) { if (v.vt == 31 && v.p != IntPtr.Zero) r = Marshal.PtrToStringUni(v.p) ?? ""; PropVariantClear(ref v); }
+          Marshal.ReleaseComObject(st);
+        }
+      } catch { }
+      if (r.Length > 0) aumidCache[h.ToInt64()] = r;   // Brave / Chrome le posent un peu après l'ouverture
+      return r;
+    }
     public static List<Win> List(int ignorePid) {
       var list = new List<Win>();
       IntPtr fg = GetForegroundWindow();
@@ -272,9 +305,15 @@ namespace IslandDock {
           int real = RealPid(h, pid);
           if (real != pid) { pid = real; exe = ExePath(real); }
         }
-        list.Add(new Win { hwnd = h.ToInt64(), title = t.ToString(), exe = exe, pid = pid, minimized = IsIconic(h), active = h == fg });
+        list.Add(new Win { hwnd = h.ToInt64(), title = t.ToString(), exe = exe, pid = pid, minimized = IsIconic(h), active = h == fg, aumid = Aumid(h) });
         return true;
       }, IntPtr.Zero);
+      // Oublie les fenêtres fermées
+      if (aumidCache.Count > list.Count + 40) {
+        var keep = new Dictionary<long, string>();
+        foreach (var w in list) { string a; if (aumidCache.TryGetValue(w.hwnd, out a)) keep[w.hwnd] = a; }
+        aumidCache = keep;
+      }
       return list;
     }
 
@@ -611,8 +650,8 @@ namespace IslandDock {
       R icon;
       if (!TargetFor(h, out icon)) return;
       try {
-        if (ev == 0x16) { R w = NormalRect(h); if (w.r - w.l >= 80 && w.b - w.t >= 60) Animate(h, w, icon, false, null); }
-        else RestoreAnim(h, icon, cls);
+        // Effet « Glisser » : léger, une seule image ; la réouverture reste instantanée
+        if (ev == 0x16) { R w = NormalRect(h); if (w.r - w.l >= 80 && w.b - w.t >= 60) Glide(h, w, icon); }
       } catch (Exception e) { Err(e); }
     }
     // Position de la fenêtre juste avant sa réduction (agrandie : toute la zone de travail)
@@ -696,6 +735,51 @@ namespace IslandDock {
         timeEndPeriod(1);
       }
     }
+    // La fenêtre rétrécit en glissant vers son icône et s'efface (~0,25 s, une seule vignette)
+    static void Glide(IntPtr src, R w, R icon) {
+      R u;
+      u.l = Math.Min(w.l, icon.l) - 2; u.t = Math.Min(w.t, icon.t) - 2;
+      u.r = Math.Max(w.r, icon.r) + 2; u.b = Math.Max(w.b, icon.b) + 2;
+      IntPtr ov = NewOverlay(u.l, u.t, u.r - u.l, u.b - u.t);
+      if (ov == IntPtr.Zero) return;
+      IntPtr tb = IntPtr.Zero;
+      timeBeginPeriod(1);
+      try {
+        if (DwmRegisterThumbnail(ov, src, out tb) != 0) return;
+        SZ sz; DwmQueryThumbnailSourceSize(tb, out sz);
+        if (sz.cx > 0 && sz.cy > 0) {
+          int dx = sz.cx - (w.r - w.l), dy = sz.cy - (w.b - w.t);
+          if (Math.Abs(dx) <= 40 && Math.Abs(dy) <= 40) { w.l -= dx / 2; w.r = w.l + sz.cx; w.t -= dy / 2; w.b = w.t + sz.cy; }
+        }
+        // Arrivée : petite vignette posée sur l'icône (mêmes proportions que la fenêtre)
+        double ww = w.r - w.l, wh = w.b - w.t;
+        double ih = Math.Max(14, (icon.b - icon.t) * 0.9), iw = ih * ww / Math.Max(1, wh);
+        double cx = (icon.l + icon.r) / 2.0, cy = (icon.t + icon.b) / 2.0;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        const double dur = 240;
+        bool shown = false;
+        while (true) {
+          double p = Math.Min(1, sw.Elapsed.TotalMilliseconds / dur);
+          double e = p * p * (3 - 2 * p);                       // départ et arrivée en douceur
+          double l = Lerp(w.l, cx - iw / 2, e), t = Lerp(w.t, cy - ih / 2, e);
+          double r = Lerp(w.r, cx + iw / 2, e), b = Lerp(w.b, cy + ih / 2, e);
+          var tp = new TP();
+          tp.flags = 1 | 4 | 8 | 0x10;
+          tp.dst.l = (int)Math.Round(l - u.l); tp.dst.t = (int)Math.Round(t - u.t);
+          tp.dst.r = Math.Max(tp.dst.l + 1, (int)Math.Round(r - u.l)); tp.dst.b = Math.Max(tp.dst.t + 1, (int)Math.Round(b - u.t));
+          tp.opacity = (byte)Math.Round(255 * (1 - Sm((p - 0.35) / 0.65)));
+          tp.visible = 1; tp.clientOnly = 0;
+          DwmUpdateThumbnailProperties(tb, ref tp);
+          if (!shown) { Front(ov); shown = true; }
+          DwmFlush();
+          if (p >= 1) break;
+        }
+      } finally {
+        if (tb != IntPtr.Zero) DwmUnregisterThumbnail(tb);
+        DestroyWindow(ov);
+        timeEndPeriod(1);
+      }
+    }
     // Courbe douce au départ et à l'arrivée
     static double Smoother(double x) { x = Cl(x); return x * x * x * (x * (x * 6 - 15) + 10); }
     // t = 0 : la fenêtre ; t = 1 : aspirée dans l'icône
@@ -766,6 +850,7 @@ namespace IslandDock {
         UnhookWindowsHookEx(h);
       });
       thread.IsBackground = true;
+      thread.Priority = System.Threading.ThreadPriority.Highest;   // la touche Windows passe avant tout
       thread.Start();
     }
 
@@ -904,6 +989,8 @@ function Restore-Taskbar {
   }
 }
 
+# Priorité un peu plus haute : la touche Windows et le dock répondent vite, même après une longue pause
+try { (Get-Process -Id $PID).PriorityClass = 'AboveNormal' } catch { }
 # Fil d'affichage (effet Génie, aperçus des fenêtres)
 try { [IslandDock.Ui]::Start($ParentPid) } catch { Write-Json @{ type = 'error'; message = "affichage : $($_.Exception.Message)" } }
 $stdin = New-Object System.IO.StreamReader([Console]::OpenStandardInput())
@@ -1106,16 +1193,18 @@ try {
     # --- Fenêtres ouvertes (toutes les ~0,5 s, envoyées seulement si ça change) ---
     try {
       $wins = [IslandDock.Native]::List($ParentPid)
-      $sig = ($wins | ForEach-Object { "$($_.hwnd)|$($_.title)|$($_.minimized)|$($_.active)" }) -join "`n"
+      $sig = [IslandDock.Native]::Sig($wins)
       if ($sig -ne $lastSig) {
         $lastSig = $sig
         Write-Json @{ type = 'windows'; list = @($wins) }
         # Icône de chaque programme, envoyée une seule fois
         foreach ($w in $wins) {
-          $k = if ($w.exe) { $w.exe.ToLower() } else { "hwnd:$($w.hwnd)" }
+          # Appli web installée (YouTube depuis Brave…) : sa propre icône, pas celle du navigateur
+          $web = $w.aumid -and $w.aumid -match '_crx_'
+          $k = if ($web) { "aumid:$($w.aumid.ToLower())" } elseif ($w.exe) { $w.exe.ToLower() } else { "hwnd:$($w.hwnd)" }
           if (-not $sentIcons.ContainsKey($k)) {
             $png = [IslandDock.Native]::IconPng($w.hwnd)
-            if ($png) { $sentIcons[$k] = $true; Write-Json @{ type = 'icon'; exe = $w.exe; png = $png } }
+            if ($png) { $sentIcons[$k] = $true; Write-Json @{ type = 'icon'; exe = $w.exe; aumid = $(if ($web) { $w.aumid } else { '' }); png = $png } }
           }
         }
       }
@@ -1127,7 +1216,7 @@ try {
       if ($ParentPid -and -not (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue)) { break }
     }
     # Attend la prochaine commande (réveil immédiat) ou 300 ms au plus
-    try { [void]$pending.Wait(300) } catch { Start-Sleep -Milliseconds 300 }
+    try { [void]$pending.Wait(350) } catch { Start-Sleep -Milliseconds 350 }
   }
 } finally {
   Restore-Taskbar   # quoi qu'il arrive, la barre Windows est remise comme avant

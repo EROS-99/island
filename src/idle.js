@@ -134,15 +134,27 @@
     return p;
   }
 
-  function drawFrame() {
+  // Économe : 30 images/s au plus, rien du tout quand il n'y a pas d'effet météo à animer
+  // (l'image de fond bouge en CSS, sans calcul), et pause quand la pilule n'est pas visible.
+  let lastDraw = 0;
+  function drawFrame(now) {
     if (!st) return;
-    st.raf = requestAnimationFrame(drawFrame);
+    st.raf = 0;
+    if (document.hidden) return;                       // reprend avec « visibilitychange »
     const kind = st.effects ? kindOf(st.weather) : 'none';
+    if (kind === 'none') {
+      const { w, h } = resize();
+      layoutImage();
+      st.ctx.clearRect(0, 0, w, h);
+      return;                                          // plus de boucle : rien ne bouge sur la toile
+    }
+    st.raf = requestAnimationFrame(drawFrame);
+    if (now && now - lastDraw < 32) return;            // ~30 images par seconde
+    lastDraw = now || 0;
     const { w, h, r } = resize();
     layoutImage();
     const g = st.ctx;
     g.clearRect(0, 0, w, h);
-    if (kind === 'none') return;
     if (!st.particles || st.kind !== kind) { st.particles = initParticles(kind, w, h, r); st.kind = kind; st.flash = 0; }
     const t = performance.now() / 1000;
 
@@ -216,6 +228,10 @@
     st.bg.classList.toggle('night', !!(st.weather && st.weather.day === false));
   }
 
+  document.addEventListener('visibilitychange', () => { if (st && !document.hidden && !st.raf) st.raf = requestAnimationFrame(drawFrame); });
+  // Relance le dessin après un changement (météo, image, cadrage)
+  function kick() { if (st && !st.raf) st.raf = requestAnimationFrame(drawFrame); }
+
   window.IslandIdle = {
     start(opts) {
       if (st) this.stop(true);
@@ -224,6 +240,8 @@
       applyNight();
       st.bg.classList.add('on');
       st.raf = requestAnimationFrame(drawFrame);
+      // La pilule change de taille : on recadre l'image une fois (pas en boucle)
+      try { st.ro = new ResizeObserver(kick); st.ro.observe(st.bg); } catch { }
     },
 
     update(opts) {
@@ -232,12 +250,14 @@
       Object.assign(st, opts);
       if (imageChanged) buildBackground();
       applyNight();
+      kick();
     },
 
     stop(immediate) {
       if (!st) return;
       const { bg, raf } = st;
       cancelAnimationFrame(raf);
+      try { if (st.ro) st.ro.disconnect(); } catch { }
       bg.classList.remove('on');
       const old = st;
       st = null;

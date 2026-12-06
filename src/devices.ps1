@@ -111,7 +111,7 @@ while ($true) {
 
   # Réseau : toutes les ~6 s
   $netTick++
-  if ($netTick -ge 1) {
+  if ($netTick -ge 2) {
     $netTick = 0
     $curNet = Get-Networks
     foreach ($k in $curNet.Keys) { if (-not $prevNet.ContainsKey($k)) { Write-Json @{ type = 'network'; action = 'connected'; net = $curNet[$k].type; name = $curNet[$k].name } } }
