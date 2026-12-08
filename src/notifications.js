@@ -79,7 +79,11 @@ function parsePayload(xml) {
       try { image = fileURLToPath(decodeXml(src)); } catch { }
     }
   }
-  return { title: texts[0] || '', body: texts.slice(1).join(' · '), image };
+  // Lien d'ouverture prévu par l'appli (ex. « whatsapp://… » pour ouvrir la bonne conversation)
+  const toast = xml.match(/<toast\b[^>]*>/i);
+  let launch = '';
+  if (toast && /activationType="protocol"/i.test(toast[0])) launch = decodeXml((toast[0].match(/launch="([^"]*)"/i) || [])[1] || '');
+  return { title: texts[0] || '', body: texts.slice(1).join(' · '), image, launch };
 }
 
 // "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App" -> "WhatsApp"
@@ -133,7 +137,8 @@ async function readLatest(limit = 30, dbPath = DB) {
         appId: handler || '',
         title: p.title,
         body: p.body,
-        image: imageToDataUrl(p.image)
+        image: imageToDataUrl(p.image),
+        launch: p.launch
       };
     }).filter((n) => n.title || n.body);
   } finally {

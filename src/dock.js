@@ -765,6 +765,36 @@ function exeOfApp(id) {
   return /^[a-z]:\\/i.test(id) ? id : '';
 }
 
+// ---------- Ouvrir l'appli d'une notification ----------
+// 1) une fenêtre de l'appli est ouverte : on la met devant
+// 2) sinon on lance l'appli (par son identifiant Windows, ou son programme)
+function focusApp(appId) {
+  if (!appId) return false;
+  const id = norm(appId);
+  const exe = norm(exeOfApp(appId));
+  const base = id.split('!')[0];
+  const mine = (w) => {
+    const a = norm(w.aumid);
+    if (a && (a === id || a.startsWith(id + '.') || (base.includes('_') && a.split('!')[0] === base))) return true;
+    if (exe && norm(w.exe) === exe) return true;
+    // Appli du Store : « Nom_Éditeur!App » -> dossier « Nom_version__Éditeur »
+    const i = base.lastIndexOf('_');
+    if (i > 0 && base.includes('.')) { const we = norm(w.exe); return we.includes('\\' + base.slice(0, i) + '_') && we.includes('__' + base.slice(i + 1)); }
+    // Pas d'identifiant précis (« Brave », « Chrome »…) : le programme du même nom
+    return !a && !exe && !base.includes('\\') && path.basename(norm(w.exe)) === id + '.exe';
+  };
+  const wins = windows.filter(mine);
+  if (wins.length) {
+    const w = wins.find((x) => x.active) || wins.find((x) => !x.minimized) || wins[0];
+    send({ cmd: 'activate', hwnd: w.hwnd });
+    log('[notifs] appli mise devant :', appId);
+    return true;
+  }
+  if (exe) { shell.openPath(exe).catch(() => { }); log('[notifs] appli lancée :', exe); return true; }
+  if (!/[\\/]/.test(appId)) { launchShell('shell:AppsFolder\\' + appId); log('[notifs] appli lancée :', appId); return true; }
+  return false;
+}
+
 // ---------- Menu Démarrer Island ----------
 // Épinglé (à part du dock), toutes les applis, recommandations (fichiers récents),
 // recherche (applis, paramètres, fichiers de l'index Windows, web), compte et alimentation.
@@ -1496,4 +1526,4 @@ setInterval(() => {
 // Pour l'aperçu / les tests : remplace la liste des fenêtres
 function _testWindows(list) { windows = list; push(); }
 
-module.exports = { init, stop: disable, setFullscreen, setNet, setMedia, setTimer, setCommands, _openCC: openCC, _cc: (v) => { Object.assign(cc, v); sendCC(); }, _testWindows, _testSys: (v) => { Object.assign(sys, v); push(); }, isOpen: () => !!win };
+module.exports = { init, focusApp, stop: disable, setFullscreen, setNet, setMedia, setTimer, setCommands, _openCC: openCC, _cc: (v) => { Object.assign(cc, v); sendCC(); }, _testWindows, _testSys: (v) => { Object.assign(sys, v); push(); }, isOpen: () => !!win };

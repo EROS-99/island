@@ -596,3 +596,8 @@ body.pos-right .island { left: auto; right: 8px; transform: none; }
 .upd-btn[hidden] { display: none; }
 @keyframes updPulse { 50% { box-shadow: 0 0 0 4px rgba(48,209,88,.3); } }
 @keyframes updUp { 50% { transform: translateY(-3px); } }
+
+/* Notifications : un clic ouvre l'appli */
+#n-list li.clickable { cursor: pointer; border-radius: 10px; transition: background .15s; }
+#n-list li.clickable:hover { background: rgba(255,255,255,.08); }
+#n-list li.fresh { background: rgba(10,132,255,.22); }

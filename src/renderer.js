@@ -374,6 +374,11 @@ pill.addEventListener('mouseenter', () => {
   if (passBlocked) return;
   if (alertTab) {
     showTab(alertTab);
+    // Notification : la plus récente brille un instant (un clic dessus ouvre l'appli)
+    if (alertTab === 'notifs') {
+      const first = document.querySelector('#n-list li');
+      if (first) { first.classList.add('fresh'); setTimeout(() => first.classList.remove('fresh'), 3000); }
+    }
     alertTab = null;
     clearTimeout(alertTimer);
     pill.classList.remove('alerting', 'notif');
@@ -835,9 +840,11 @@ function renderNotifs() {
     const body = document.createElement('div');
     body.className = 'n-body';
     body.textContent = n.body;
-    li.title = [n.title, n.body].filter(Boolean).join('\n');
+    li.title = [n.title, n.body].filter(Boolean).join('\n') + '\n\nClic : ouvrir ' + (n.app || 'l\'appli');
     txt.append(top, title, body);
     li.append(appIcon(n, true), txt);
+    li.classList.add('clickable');
+    li.addEventListener('click', () => { api.notifOpen(n.id); closeIsland && closeIsland(); });
     list.appendChild(li);
   }
   document.querySelector('.notifs').classList.toggle('empty', items.length === 0);

@@ -495,6 +495,18 @@ ipcMain.handle('sys:weather', () => system.weather());
 
 // ---------- Notifications Windows ----------
 ipcMain.handle('notif:list', () => (notifs ? notifs.recent() : []));
+// Clic sur une notification : ouvrir l'appli qui l'a envoyée (au bon endroit si elle l'a prévu)
+const BAD_SCHEMES = /^(file|javascript|vbscript|data|ms-msdt|search-ms|search|ms-search|ms-officecmd|ms-appinstaller|ms-cxh|ms-cxh-full|shell|res):/i;
+ipcMain.on('notif:open', (_e, id) => {
+  const n = (notifs ? notifs.recent() : []).find((x) => x.id === id);
+  if (!n) return;
+  if (n.launch && /^[a-z][a-z0-9+.-]*:/i.test(n.launch) && !BAD_SCHEMES.test(n.launch)) {
+    shell.openExternal(n.launch).catch(() => dock.focusApp(n.appId));
+    log('[notifs] ouverture :', n.app, '→', n.launch.split(':')[0] + ':…');
+    return;
+  }
+  if (!dock.focusApp(n.appId)) log('[notifs] impossible de retrouver l\'appli de', n.app);
+});
 
 // ---------- Étagère à fichiers ----------
 ipcMain.handle('shelf:list', () => shelf.list());

@@ -41,6 +41,7 @@ contextBridge.exposeInMainWorld('islandApi', {
   // Notifications
   notifList: () => ipcRenderer.invoke('notif:list'),
   onNotif: (cb) => ipcRenderer.on('notif:new', (_e, n) => cb(n)),
+  notifOpen: (id) => ipcRenderer.send('notif:open', id),
 
   // Activités en direct (téléchargements, appareils, réseau)
   onActivity: (cb) => ipcRenderer.on('activity', (_e, ev) => cb(ev)),
