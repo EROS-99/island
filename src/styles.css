@@ -601,3 +601,22 @@ body.pos-right .island { left: auto; right: 8px; transform: none; }
 #n-list li.clickable { cursor: pointer; border-radius: 10px; transition: background .15s; }
 #n-list li.clickable:hover { background: rgba(255,255,255,.08); }
 #n-list li.fresh { background: rgba(10,132,255,.22); }
+
+/* ---------- Style « encoche » : collée en haut de l'écran, comme l'encoche d'un MacBook ---------- */
+body.notch .island {
+  top: 0; left: 50%; transform: translateX(-50%);
+  border-top-left-radius: 0 !important; border-top-right-radius: 0 !important;
+  border-bottom-left-radius: 14px; border-bottom-right-radius: 14px;
+  box-shadow: none;
+  /* les « oreilles » dépassent sur les côtés : on ne coupe que le bas */
+  overflow: visible; clip-path: inset(0 -12px 0 -12px);
+}
+body.notch .island.open { border-bottom-left-radius: 30px; border-bottom-right-radius: 30px; box-shadow: 0 14px 40px rgba(0,0,0,.45); clip-path: inset(0 -12px -60px -12px); }
+body.notch .island.alerting.notif { border-bottom-left-radius: 22px; border-bottom-right-radius: 22px; }
+body.notch .island::before, body.notch .island::after {
+  content: ''; position: absolute; top: 0; width: 10px; height: 10px; pointer-events: none;
+}
+body.notch .island::before { left: -10px; background: radial-gradient(circle at 0 100%, transparent 9.5px, #000 10px); }
+body.notch .island::after { right: -10px; background: radial-gradient(circle at 100% 100%, transparent 9.5px, #000 10px); }
+/* le contenu reste dans la forme (les coins arrondis du bas) */
+body.notch .island > .compact, body.notch .island > .expanded, body.notch .island > .idle-bg { border-radius: inherit; overflow: hidden; }

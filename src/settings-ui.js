@@ -47,18 +47,23 @@ const SECTIONS = [
   ] },
 
   { id: 'pill', label: 'Apparence', icon: 'brush', color: '#5e5ce6', groups: [
+    { title: 'Forme', rows: [
+      { type: 'segment', key: 'island.design', label: 'Forme d\'Island',
+        desc: 'Pilule : flottante sous le haut de l\'écran. Encoche : collée tout en haut, comme sur un MacBook. Mêmes fonctions dans les deux.',
+        options: [['pill', 'Pilule'], ['notch', 'Encoche']] }
+    ] },
     { rows: [{ type: 'preview' }] },
     { title: 'Style', rows: [
       { type: 'segment', key: 'appearance.style', label: 'Style de la pilule',
         options: [['black', 'Noir'], ['glass', 'Verre']] },
       { type: 'segment', key: 'appearance.glass', label: 'Opacité du verre', when: (S) => S['appearance.style'] === 'glass',
         options: [['light', 'Léger'], ['medium', 'Moyen'], ['strong', 'Fort']] }
-    ], desc: 'Verre : pilule translucide avec reflets. Windows ne permet pas de flouter le bureau derrière une fenêtre en forme de pilule.' },
+    ], desc: 'Verre : pilule translucide avec reflets. Windows ne permet pas de flouter le bureau derrière une fenêtre en forme de pilule.', when: (S) => S['island.design'] !== 'notch' },
     { title: 'Position', rows: [
       { type: 'segment', key: 'appearance.position', label: 'Emplacement',
         options: [['left', 'En haut à gauche'], ['center', 'Au centre'], ['right', 'À droite']] },
       { type: 'stepper', key: 'appearance.offsetY', label: 'Décalage depuis le haut', min: 0, max: 80, step: 4, unit: 'px' }
-    ] },
+    ], when: (S) => S['island.design'] !== 'notch' },
     { title: 'Taille', rows: [
       { type: 'segment', key: 'size', col: true, label: 'Taille de la pilule', desc: 'Appliquée tout de suite',
         options: [['auto', 'Auto'], [1, '100 %'], [1.15, '115 %'], [1.3, '130 %'], [1.5, '150 %']] }

@@ -1096,10 +1096,12 @@ api.onActivity((ev) => {
 
 // ================= Apparence =================
 function applyAppearance() {
-  const glass = S['appearance.style'] === 'glass';
+  const notch = S['island.design'] === 'notch';
+  document.body.classList.toggle('notch', notch);
+  const glass = !notch && S['appearance.style'] === 'glass';
   pill.classList.toggle('glass', glass);
   for (const g of ['light', 'medium', 'strong']) pill.classList.toggle('g-' + g, glass && S['appearance.glass'] === g);
-  for (const p of ['left', 'right']) document.body.classList.toggle('pos-' + p, S['appearance.position'] === p);
+  for (const p of ['left', 'right']) document.body.classList.toggle('pos-' + p, !notch && S['appearance.position'] === p);
 }
 api.onSettings(() => applyAppearance());
 applyAppearance();

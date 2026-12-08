@@ -7,6 +7,7 @@ const path = require('path');
 const DEFAULTS = {
   // Pilule active ou non
   'island.enabled': true,
+  'island.design': 'pill',            // pill (pilule flottante) | notch (encoche en haut, onglets Nook / Tray)
   'island.passThrough': 'dwell',     // dwell (s'ouvre après un court arrêt) | alt | always (Alt pour ouvrir) | off
 
   // Apparence
@@ -151,6 +152,7 @@ const ENUMS = {
   'dock.startButton': ['launcher', 'windows'],
   'dock.layout': ['full', 'floating'],
   'island.passThrough': ['dwell', 'alt', 'always', 'off'],
+  'island.design': ['pill', 'notch'],
   'dock.minAnim': ['windows', 'glide'],
   'lock.media': ['cover', 'lyrics'],
   'lock.bg': ['wallpaper', 'gradient'],

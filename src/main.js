@@ -48,15 +48,19 @@ function scale() {
   return screen.getPrimaryDisplay().size.width >= 2400 ? 1.15 : 1;
 }
 
+// Deux styles : « pill » (pilule flottante) ou « notch » (encoche collée en haut, façon NotchNook)
+const isNotch = () => settings.get('island.design') === 'notch';
+const pageFile = () => path.join(__dirname, 'index.html');
 function placeWindow() {
   if (!win || win.isDestroyed()) return;
   const z = scale();
   const w = Math.round(WIN_W * z);
   const h = Math.round(WIN_H * z);
   const { x, y, width } = screen.getPrimaryDisplay().bounds;
-  const pos = settings.get('appearance.position');
+  const pos = isNotch() ? 'center' : settings.get('appearance.position');
   const left = pos === 'left' ? x : pos === 'right' ? x + width - w : Math.round(x + (width - w) / 2);
-  win.setBounds({ x: left, y: y + Math.round(settings.get('appearance.offsetY') * z), width: w, height: h });
+  const top = isNotch() ? y : y + Math.round(settings.get('appearance.offsetY') * z);
+  win.setBounds({ x: left, y: top, width: w, height: h });
   win.webContents.setZoomFactor(z);
 }
 
@@ -98,7 +102,7 @@ function createWindow() {
   win.setIgnoreMouseEvents(true, { forward: true });
   capturing = false;
 
-  win.loadFile(path.join(__dirname, 'index.html'));
+  win.loadFile(pageFile());
   win.webContents.on('did-finish-load', placeWindow);
   win.once('ready-to-show', () => { placeWindow(); updateVisibility(); });
 }
@@ -355,7 +359,7 @@ function watchCursor() {
     const b = win.getBounds();
     const cx = b.x + b.width / 2;
     const z = scale();
-    const pos = settings.get('appearance.position');
+    const pos = isNotch() ? 'center' : settings.get('appearance.position');
     // Zone réelle de la pilule (fermée ou ouverte : sa taille est envoyée par l'interface)
     const inRect = (m) => {
       const pw = (pillWidth + 8 + 2 * m) * z;
@@ -445,6 +449,10 @@ ipcMain.on('app:action', (_e, action) => {
 // Effets d'un réglage modifié, puis diffusion à toutes les fenêtres
 settings.onChange((key, value, allSettings) => {
   if (key === 'size') placeWindow();
+  if (key === 'island.design' && win && !win.isDestroyed()) {
+    log('[pilule] style :', value);
+    placeWindow();   // la page change de forme toute seule (réglage reçu)
+  }
   if (key === 'weather.place') system.setPlace(value);
   if (key === 'shelf.max') shelf.setMax(value);
   if (key === 'hideFullscreen' && !value && hiddenForFullscreen) handleScreenState(0);
