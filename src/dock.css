@@ -167,7 +167,17 @@ body.full .zone-right { justify-self: end; }
 .wg.paused .wg-btn::before { width: 0; height: 0; border: none; border-left: 9px solid #fff; border-top: 6px solid transparent; border-bottom: 6px solid transparent; margin-left: 2px; }
 
 /* Mise à jour prête : flèche verte dans la zone système */
-.dock-upd { color: #30d158; }
-.dock-upd svg { stroke: #30d158; stroke-width: 2.6; }
-.dock-upd:not([hidden]) { animation: updPulse 2s ease-in-out infinite; border-radius: 8px; }
+.dock-upd { display: inline-flex; align-items: center; gap: 5px; width: auto; min-width: 30px; padding: 0 7px; border-radius: 8px; color: rgba(255,255,255,.75); transition: background .2s, color .2s; }
+.dock-upd .upd-txt { font-size: 11.5px; font-weight: 600; letter-spacing: .1px; }
+.dock-upd.ready { color: #30d158; animation: updPulse 2s ease-in-out infinite; }
+.dock-upd.ready svg { stroke-width: 2.6; }
+.dock-upd.spin svg { animation: updSpin .9s linear infinite; }
+.dock-upd.dl { color: #64d2ff; }
+.dock-upd.dl svg { animation: updUp .8s ease-in-out infinite; }
+.dock-upd.busy { color: #30d158; }
+.dock-upd.busy svg { animation: updUp .8s ease-in-out infinite; }
+.dock-upd.ok { color: #30d158; }
+.dock-upd.err { color: #ff9f0a; }
 @keyframes updPulse { 50% { background: rgba(48,209,88,.22); } }
+@keyframes updUp { 50% { transform: translateY(-3px); } }
+@keyframes updSpin { to { transform: rotate(360deg); } }

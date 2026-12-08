@@ -160,6 +160,16 @@ function broadcast(channel, ...args) {
   }
 }
 
+// Tout arrêter proprement (fermeture normale, ou avant une mise à jour)
+let cleaned = false;
+function cleanup() {
+  if (cleaned) return;
+  cleaned = true;
+  try { for (const w of [media, notifs, downloads, devices, keys]) if (w) w.stop(); } catch { }
+  try { dock.stop(); } catch { }   // remet la barre Windows comme avant
+  try { clips.stop(); } catch { }
+}
+
 function setupUpdates() {
   if (!app.isPackaged) return;   // pas de mise à jour en mode développement (npm start)
   let autoUpdater;
@@ -211,12 +221,41 @@ function setupUpdates() {
   });
   let idleTimer = null;
 
-  const check = () => autoUpdater.checkForUpdates().catch((e) => log('[maj] vérification impossible :', e.message));
+  const check = () => {
+    if (updateStatus === 'ready') { broadcast('update:ready', updateReady); return; }
+    if (updateStatus === 'downloading' || updateStatus === 'checking') { broadcast('update:status', updateStatus); return; }
+    setUpdateStatus('checking');
+    autoUpdater.checkForUpdates().catch((e) => { log('[maj] vérification impossible :', e.message); setUpdateStatus('error'); });
+  };
   setTimeout(check, 15 * 1000);                 // peu après le démarrage
   setInterval(check, 3 * 60 * 60 * 1000);       // puis toutes les 3 heures
   module.exports.checkUpdates = check;
   // Installation silencieuse puis relance automatique d'Island
-  module.exports.installUpdate = () => { try { autoUpdater.quitAndInstall(true, true); } catch (e) { log('[maj] installation impossible :', e.message); } };
+  let installing = false;
+  module.exports.installUpdate = () => {
+    if (installing) return;
+    installing = true;
+    let file = null;
+    try { file = autoUpdater.installerPath; } catch { }
+    log('[maj] installation demandée · installateur :', file || '(introuvable)');
+    try { autoUpdater.quitAndInstall(true, true); } catch (e) { log('[maj] installation impossible :', e.message); }
+    // Plan B : si Island tourne encore 6 s plus tard, la mise à jour n'a pas pu se lancer.
+    // On lance nous-mêmes l'installateur déjà téléchargé (silencieux, puis Island se relance).
+    setTimeout(() => {
+      if (!file || !fs.existsSync(file)) {
+        log('[maj] installateur introuvable : ouverture de la page de téléchargement');
+        shell.openExternal('https://github.com/EROS-99/island/releases/latest');
+        installing = false;
+        return;
+      }
+      log('[maj] plan B : lancement direct de', path.basename(file));
+      try {
+        require('child_process').spawn(file, ['--updated', '/S', '--force-run'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+        cleanup();          // remet la barre Windows, arrête les scripts…
+        app.exit(0);        // l'installateur attend qu'Island soit fermé
+      } catch (e) { log('[maj] plan B impossible :', e.message); installing = false; }
+    }, 6000);
+  };
 }
 
 // ---------- Lancement au démarrage de Windows ----------
@@ -391,7 +430,7 @@ ipcMain.handle('app:info', () => ({
   version: app.getVersion(), packaged: app.isPackaged, update: updateStatus, updateReady, updateProgress
 }));
 ipcMain.on('app:action', (_e, action) => {
-  if (action === 'check-updates' && module.exports.checkUpdates) module.exports.checkUpdates();
+  if (action === 'check-updates') { if (module.exports.checkUpdates) module.exports.checkUpdates(); else broadcast('update:status', 'dev'); }
   else if (action === 'install-update' && updateReady) module.exports.installUpdate();
   else if (action === 'open-log' && LOG_FILE) shell.openPath(LOG_FILE);
   else if (action === 'open-github') shell.openExternal('https://github.com/EROS-99/island/releases');
@@ -617,10 +656,6 @@ if (!app.requestSingleInstanceLock()) {
     app.on('second-instance', () => openSettings());
   });
 
-  app.on('before-quit', () => {
-    for (const w of [media, notifs, downloads, devices, keys]) if (w) w.stop();
-    dock.stop();   // remet la barre Windows comme avant
-    clips.stop();
-  });
+  app.on('before-quit', cleanup);
   app.on('window-all-closed', () => app.quit());
 }

@@ -345,7 +345,12 @@ function updateReady(v) {
   b.title = `Installer Island ${v} et relancer (sinon elle s'installe seule au prochain démarrage)`;
   showAlert('⬆', `Island ${v} est prête`, null, 'info', { sub: 'Clique sur la flèche verte ⬆ pour l\'installer', duration: 9000 });
 }
-$('upd-btn').addEventListener('click', (e) => { e.stopPropagation(); $('upd-btn').classList.add('busy'); api.appAction('install-update'); });
+$('upd-btn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  $('upd-btn').classList.add('busy');
+  api.appAction('install-update');
+  setTimeout(() => $('upd-btn').classList.remove('busy'), 15000);
+});
 api.onUpdate(updateReady);
 api.appInfo().then((i) => { if (i && i.updateReady) updateReady(i.updateReady); }).catch(() => { });
 

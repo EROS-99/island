@@ -261,13 +261,56 @@ $('wg').addEventListener('click', () => {
   else if (widgetKind === 'timer') api.sideCmd({ timer: 'toggle' });
 });
 
-// Mise à jour prête : flèche verte, un clic installe et relance Island
-function dockUpdate(v) {
-  if (!v) return;
-  const b = $('dock-upd');
-  b.hidden = false;
-  b.title = `Installer Island ${v} et relancer`;
+// Flèche de mise à jour : un clic cherche → télécharge → propose d'installer
+const upd = { st: 'idle', ver: null, pct: 0, asked: false, t: null };
+function updShow() {
+  const b = $('dock-upd'), t = $('dock-upd-txt');
+  const set = (cls, txt, title) => {
+    b.className = 'sbtn dock-upd' + (cls ? ' ' + cls : '');
+    t.hidden = !txt; t.textContent = txt || '';
+    b.title = title;
+    b.disabled = cls === 'busy';
+    if (api.dockRefit) api.dockRefit(); else window.dispatchEvent(new Event('resize'));
+  };
+  clearTimeout(upd.t);
+  const later = () => { upd.t = setTimeout(() => { upd.asked = false; upd.st = 'idle'; updShow(); }, 4000); };
+  switch (upd.st) {
+    case 'ready': return set('ready', `Installer ${upd.ver || ''}`.trim(), `Island ${upd.ver || ''} est prête : clique pour l'installer (Island se relance tout seul)`);
+    case 'installing': return set('busy', 'Installation…', 'Island va se fermer puis se relancer');
+    case 'checking': return set(upd.asked ? 'spin' : '', upd.asked ? 'Recherche…' : '', 'Recherche d\'une mise à jour…');
+    case 'downloading': return set('dl', `${upd.ver || ''} · ${upd.pct} %`, `Téléchargement de la version ${upd.ver || ''} : ${upd.pct} %`);
+    case 'none': if (upd.asked) { set('ok', 'À jour', 'Island est à jour'); return later(); } break;
+    case 'error': if (upd.asked) { set('err', 'Échec', 'Impossible de vérifier (connexion ?) : clique pour réessayer'); return later(); } break;
+    case 'dev': if (upd.asked) { set('err', 'Mode dev', 'Pas de mise à jour en mode développement'); return later(); } break;
+  }
+  set('', '', 'Rechercher une mise à jour d\'Island');
 }
-$('dock-upd').addEventListener('click', () => { $('dock-upd').disabled = true; api.appAction('install-update'); });
-if (api.onUpdate) api.onUpdate(dockUpdate);
-if (api.appInfo) api.appInfo().then((i) => { if (i && i.updateReady) dockUpdate(i.updateReady); }).catch(() => { });
+$('dock-upd').addEventListener('click', () => {
+  if (upd.st === 'installing') return;
+  if (upd.st === 'ready') {
+    upd.st = 'installing'; updShow();
+    api.appAction('install-update');
+    // Toujours là au bout de 15 s : on permet de réessayer
+    setTimeout(() => { if (upd.st === 'installing') { upd.st = 'ready'; updShow(); } }, 15000);
+    return;
+  }
+  if (upd.st === 'downloading') return;
+  upd.asked = true; upd.st = 'checking'; updShow();
+  api.appAction('check-updates');
+});
+if (api.onUpdate) api.onUpdate((v) => { if (!v) return; upd.ver = v; if (upd.st !== 'installing') upd.st = 'ready'; updShow(); });
+if (api.onUpdateStatus) api.onUpdateStatus((st) => {
+  if (upd.st === 'installing' || (upd.st === 'ready' && st !== 'ready')) return;
+  if (st === 'ready') return;          // la version arrive par onUpdate
+  upd.st = st; updShow();
+});
+if (api.onUpdateProgress) api.onUpdateProgress((p) => {
+  if (!p || upd.st === 'ready' || upd.st === 'installing') return;
+  upd.st = 'downloading'; upd.ver = p.version || upd.ver; upd.pct = p.percent || 0; updShow();
+});
+if (api.appInfo) api.appInfo().then((i) => {
+  if (!i) return;
+  if (i.updateReady) { upd.ver = i.updateReady; upd.st = 'ready'; }
+  else if (i.update === 'downloading' && i.updateProgress) { upd.st = 'downloading'; upd.ver = i.updateProgress.version; upd.pct = i.updateProgress.percent || 0; }
+  updShow();
+}).catch(() => { });
