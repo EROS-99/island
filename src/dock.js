@@ -1063,6 +1063,7 @@ ipcMain.on('launcher:power', (_e, action) => {
   if (!['lock', 'sleep', 'restart', 'shutdown', 'signout'].includes(action)) return;
   log('[menu] action :', action);
   closeLauncher();
+  if (action === 'lock' && onLock && onLock()) return;
   setTimeout(() => send({ cmd: 'power', action }), 300);
 });
 ipcMain.on('launcher:close', closeLauncher);
@@ -1226,6 +1227,7 @@ ipcMain.on('cc:action', (_e, a) => {
       if (['lock', 'sleep', 'restart', 'shutdown'].includes(a.action)) {
         log('[dock] action :', a.action);
         closeCC();
+        if (a.action === 'lock' && onLock && onLock()) break;
         setTimeout(() => send({ cmd: 'power', action: a.action }), 300);
       }
       break;
@@ -1233,6 +1235,8 @@ ipcMain.on('cc:action', (_e, a) => {
   }
 });
 let onMediaCmd = null;
+let onLock = null;
+function setLockHandler(fn) { onLock = fn; }
 let onTimerCmd = null;
 function setCommands(media, timer) { onMediaCmd = media; onTimerCmd = timer; }
 
@@ -1526,4 +1530,4 @@ setInterval(() => {
 // Pour l'aperçu / les tests : remplace la liste des fenêtres
 function _testWindows(list) { windows = list; push(); }
 
-module.exports = { init, focusApp, stop: disable, setFullscreen, setNet, setMedia, setTimer, setCommands, _openCC: openCC, _cc: (v) => { Object.assign(cc, v); sendCC(); }, _testWindows, _testSys: (v) => { Object.assign(sys, v); push(); }, isOpen: () => !!win };
+module.exports = { init, focusApp, setLockHandler, stop: disable, setFullscreen, setNet, setMedia, setTimer, setCommands, _openCC: openCC, _cc: (v) => { Object.assign(cc, v); sendCC(); }, _testWindows, _testSys: (v) => { Object.assign(sys, v); push(); }, isOpen: () => !!win };

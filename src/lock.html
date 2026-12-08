@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: file: https:; style-src 'self' 'unsafe-inline'">
+  <link rel="stylesheet" href="lock.css">
+</head>
+<body>
+  <div id="bg" class="bg"></div>
+  <div class="shade"></div>
+
+  <main id="stage" class="stage">
+    <section class="top">
+      <div id="time" class="time">00:00</div>
+      <div id="date" class="date"></div>
+      <div id="hello" class="hello"></div>
+      <div id="missed" class="missed" hidden></div>
+    </section>
+
+    <section id="cards" class="cards main-only">
+      <!-- Météo -->
+      <article id="c-wx" class="card wx" hidden>
+        <header id="wx-place">Météo</header>
+        <div class="wx-now">
+          <span id="wx-icon" class="wx-icon">⛅</span>
+          <span id="wx-temp" class="wx-temp">--°</span>
+          <div class="wx-side">
+            <b id="wx-desc"></b>
+            <span id="wx-mm"></span>
+          </div>
+        </div>
+        <div id="wx-days" class="wx-days"></div>
+      </article>
+
+      <!-- Lecture en cours -->
+      <article id="c-media" class="card media" hidden>
+        <header id="m-app">Lecture en cours</header>
+        <div class="m-body">
+          <div id="m-art-box" class="m-art"><img id="m-art" alt=""></div>
+          <div class="m-info">
+            <b id="m-title"></b>
+            <span id="m-artist"></span>
+            <div id="m-lyrics" class="m-lyrics" hidden>
+              <div id="m-l1" class="l-now"></div>
+              <div id="m-l2" class="l-next"></div>
+            </div>
+            <div class="m-bar"><i id="m-fill"></i></div>
+            <div class="m-ctl">
+              <button data-cmd="prev" title="Précédent"><svg viewBox="0 0 24 24"><path d="M6 5v14M19 5 9 12l10 7z"/></svg></button>
+              <button data-cmd="toggle" id="m-toggle" title="Lecture / pause"><svg viewBox="0 0 24 24" id="m-ico"><path d="M8 5v14l11-7z"/></svg></button>
+              <button data-cmd="next" title="Suivant"><svg viewBox="0 0 24 24"><path d="M18 5v14M5 5l10 7-10 7z"/></svg></button>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- Citation -->
+      <article id="c-quote" class="card quote" hidden>
+        <header>Citation du moment</header>
+        <blockquote id="q-text"></blockquote>
+        <cite id="q-who"></cite>
+      </article>
+    </section>
+  </main>
+
+  <div class="corner main-only">
+    <span id="bat" class="bat" hidden>
+      <svg viewBox="0 0 26 14"><rect x="1" y="1" width="21" height="12" rx="3"/><rect x="23" y="4.5" width="2" height="5" rx="1"/><rect id="bat-fill" x="3" y="3" width="17" height="8" rx="1.5"/></svg>
+      <span id="bat-pct"></span>
+    </span>
+  </div>
+  <div id="hint" class="hint">Appuie sur une touche ou clique pour déverrouiller</div>
+  <div id="dim" class="dim"></div>
+
+  <script src="quotes.js"></script>
+  <script src="lock-ui.js"></script>
+</body>
+</html>

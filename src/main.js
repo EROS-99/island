@@ -14,6 +14,7 @@ const { KeyWatcher } = require('./keys');
 const dock = require('./dock');
 const cursors = require('./cursors');
 const clips = require('./clipboard');
+const lock = require('./lock');
 
 // Zone transparente qui contient la pilule (taille max ouverte + marge pour l'ombre)
 const WIN_W = 480;
@@ -293,6 +294,7 @@ function menuItems() {
   }
   items.push(
     { label: 'Paramètres…', click: () => openSettings() },
+    { label: 'Écran de verrouillage', enabled: !!settings.get('lock.enabled'), click: () => setTimeout(() => lock.show('menu'), 300) },
     { label: 'Afficher la pilule', type: 'checkbox', checked: settings.get('island.enabled'),
       click: (mi) => settings.set('island.enabled', mi.checked) },
     { type: 'separator' },
@@ -332,6 +334,7 @@ let capturing = false;
 let outSince = 0;
 let altDown = false;        // touche Alt enfoncée (via keys.ps1)
 let fgBrowser = false;      // l'appli au premier plan est un navigateur web
+let mediaPlaying = false;   // musique / vidéo en lecture
 const BROWSERS = /^(brave|chrome|chromium|msedge|firefox|opera|opera_gx|vivaldi|arc|librewolf|waterfox|floorp|zen|yandex|browser|thorium|iexplore)$/;
 let onPillSince = 0;
 let passSig = '';
@@ -592,7 +595,9 @@ if (!app.requestSingleInstanceLock()) {
 
     media = new MediaBridge((state) => {
       handleScreenState(state.fs);
+      mediaPlaying = !!(state.active && state.status === 'Playing');
       dock.setMedia(state);
+      lock.setMedia(state);
       if (win && !win.isDestroyed()) win.webContents.send('media:update', state);
     }, log);
     media.start();
@@ -600,6 +605,7 @@ if (!app.requestSingleInstanceLock()) {
     if (process.platform === 'win32') {
       notifs = new NotificationWatcher((n) => {
         log('[notifs]', n.app, '-', n.title);
+        lock.notif(n);
         if (win && !win.isDestroyed()) win.webContents.send('notif:new', n);
       }, log);
       notifs.start();
@@ -643,6 +649,13 @@ if (!app.requestSingleInstanceLock()) {
 
     // Dock (barre des tâches)
     dock.init(settings, log);
+    // Écran de verrouillage Island : pas pendant une vidéo plein écran ni une vidéo regardée dans le navigateur
+    lock.init({
+      settings, log,
+      canShow: () => !hiddenForFullscreen && !(mediaPlaying && fgBrowser),
+      mediaCmd: (cmd) => media && media.send(cmd)
+    });
+    dock.setLockHandler(() => { if (!settings.get('lock.enabled')) return false; lock.show('bouton Verrouiller'); return true; });
     cursors.init(settings, log);
     dock.setCommands(
       (cmd) => media && media.send(cmd),                                                      // musique

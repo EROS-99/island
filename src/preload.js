@@ -125,5 +125,15 @@ contextBridge.exposeInMainWorld('islandApi', {
   shelfClear: () => ipcRenderer.invoke('shelf:clear'),
   shelfOpen: (p) => ipcRenderer.send('shelf:open', p),
   shelfReveal: (p) => ipcRenderer.send('shelf:reveal', p),
-  shelfDrag: (p) => ipcRenderer.send('shelf:drag', p)
+  shelfDrag: (p) => ipcRenderer.send('shelf:drag', p),
+
+  // Écran de verrouillage
+  onLockData: (cb) => ipcRenderer.on('lock:data', (_e, d) => cb(d)),
+  onLockMedia: (cb) => ipcRenderer.on('lock:media', (_e, m) => cb(m)),
+  onLockMissed: (cb) => ipcRenderer.on('lock:missed', (_e, l) => cb(l)),
+  onLockLeave: (cb) => ipcRenderer.on('lock:leave', () => cb()),
+  lockDismiss: () => ipcRenderer.send('lock:dismiss'),
+  lockMedia: (cmd) => ipcRenderer.send('lock:media', cmd),
+  lockShow: () => ipcRenderer.send('lock:show'),
+  lockNoCurtain: (on) => ipcRenderer.invoke('lock:nocurtain', on)
 });

@@ -202,3 +202,6 @@ h1 { font-size: 21px; font-weight: 700; margin: 4px 0 16px; }
 .cur-try div { height: 64px; border-radius: 10px; background: #e9eef5; color: #3a3a3c; display: flex; align-items: center; justify-content: center; font-size: 12px; }
 .cur-try div:nth-child(2n) { background: #1c2b4a; color: #e5e5ea; }
 .cur-note { color: #8e8e93; font-size: 11.5px; }
+
+input.txt { width: 170px; height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.06); color: inherit; font: inherit; font-size: 13px; outline: none; }
+input.txt:focus { border-color: #0a84ff; }

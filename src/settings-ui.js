@@ -20,6 +20,7 @@ const ICON = {
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/>',
   bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
   dock: '<rect x="2" y="15" width="20" height="6" rx="3"/><path d="M6 11V7M10 11V4M14 11V6M18 11V8"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   cursor: '<path d="M5 3v16l4.5-4 3 6.5 2.6-1.2-3-6.3H18z"/>',
   brush: '<path d="M18.4 2.6a2 2 0 0 1 2.9 2.9L11 15.8 8.2 13z"/><path d="M7 14.5c-2 0-3.5 1.6-3.5 3.5 0 1.2-.8 2-2 2 1 1 2.4 1.5 3.8 1.5A4.2 4.2 0 0 0 9.5 17z"/>'
 };
@@ -115,6 +116,31 @@ const SECTIONS = [
       { type: 'action', label: 'Reprendre les applis de Windows', desc: 'Remplace le dock par les applis épinglées à la barre Windows', text: 'Réimporter',
         run: () => { api.dockReimport(); toast('Applis réimportées'); } }
     ], when: (S) => S['dock.enabled'] }
+  ] },
+
+  { id: 'lock', label: 'Écran de verrouillage', icon: 'lock', color: '#0a84ff', groups: [
+    { title: 'Écran Island', rows: [
+      { type: 'toggle', key: 'lock.enabled', label: 'Écran de verrouillage Island',
+        desc: 'Heure, météo, lecture en cours et citation. Il s\'affiche quand le PC est inactif, ou avec « Verrouiller » (menu Island, centre de contrôle).' },
+      { type: 'segment', key: 'lock.idleMin', label: 'Quand le PC est inactif', when: (S) => S['lock.enabled'],
+        desc: 'Pas pendant une vidéo en plein écran ou regardée dans le navigateur',
+        options: [[0, 'Jamais'], [2, '2 min'], [5, '5 min'], [10, '10 min'], [15, '15 min'], [30, '30 min']] },
+      { type: 'toggle', key: 'lock.lockWindows', label: 'Verrouiller Windows en sortant', when: (S) => S['lock.enabled'],
+        desc: 'Une touche ou un clic : l\'écran remonte et Windows demande ton code PIN. Désactivé : il se ferme simplement, comme un écran de veille.' },
+      { type: 'noCurtain', when: (S) => S['lock.enabled'] && S['lock.lockWindows'] },
+      { type: 'lockTest', when: (S) => S['lock.enabled'] }
+    ] },
+    { title: 'Contenu', rows: [
+      { type: 'segment', key: 'lock.media', label: 'Lecture en cours', desc: 'YouTube, Spotify… Sans paroles trouvées, la miniature reste',
+        options: [['cover', 'Grande miniature'], ['lyrics', 'Paroles']] },
+      { type: 'toggle', key: 'lock.weather', label: 'Météo', desc: 'Ville choisie dans la page Météo, et les 3 jours suivants' },
+      { type: 'toggle', key: 'lock.quotes', label: 'Citation', desc: 'Une nouvelle à chaque fois : proverbes africains, La Fontaine, Hugo…' },
+      { type: 'text', key: 'lock.name', label: 'Ton prénom', desc: 'Pour « Bonsoir … ». Vide : le nom du compte Windows', placeholder: 'Henoc' }
+    ], when: (S) => S['lock.enabled'] },
+    { title: 'Apparence', rows: [
+      { type: 'segment', key: 'lock.bg', label: 'Fond', options: [['wallpaper', 'Fond du bureau'], ['gradient', 'Dégradé animé']] },
+      { type: 'toggle', key: 'lock.dim', label: 'Assombrir après 30 s', desc: 'Économise la batterie ; bouger la souris rallume' }
+    ], when: (S) => S['lock.enabled'] }
   ] },
 
   { id: 'activity', label: 'Activités', icon: 'bolt', color: '#ff9f0a', groups: [
@@ -643,6 +669,45 @@ const builders = {
 
     img.onload = draw;
     api.idleImage().then((src) => { if (src) img.src = src; });
+    return row;
+  },
+
+  text(r) {
+    const row = el('div', 'row');
+    row.appendChild(labelBox(r.label, r.desc));
+    const inp = el('input', 'txt');
+    inp.type = 'text';
+    inp.maxLength = 30;
+    inp.placeholder = r.placeholder || '';
+    inp.value = S[r.key] || '';
+    const save = () => { if (inp.value.trim() !== S[r.key]) setSetting(r.key, inp.value.trim()); };
+    inp.addEventListener('change', save);
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') inp.blur(); });
+    row.appendChild(inp);
+    return row;
+  },
+
+  lockTest() {
+    const row = el('div', 'row');
+    row.appendChild(labelBox('Voir l\'écran', 'L\'affiche tout de suite. Avec « Verrouiller Windows », il faudra ton code PIN pour revenir.'));
+    const b = el('button', 'btn', 'Tester maintenant');
+    b.addEventListener('click', () => api.lockShow());
+    row.appendChild(b);
+    return row;
+  },
+
+  noCurtain() {
+    const row = el('div', 'row');
+    row.appendChild(labelBox('Aller directement au code PIN',
+      'Saute la photo de Windows après l\'écran Island. Windows demande l\'autorisation (administrateur). Peut ne pas marcher sur certaines éditions de Windows.'));
+    const sw = switchEl(false, async (on, input) => {
+      input.disabled = true;
+      const ok = await api.lockNoCurtain(on);
+      input.disabled = false;
+      if (!ok) { input.checked = !on; toast('Autorisation refusée'); } else toast(on ? 'Code PIN directement' : 'Photo de Windows remise');
+    });
+    api.lockNoCurtain().then((v) => { sw.querySelector('input').checked = !!v; });
+    row.appendChild(sw);
     return row;
   },
 

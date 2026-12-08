@@ -106,6 +106,17 @@ const DEFAULTS = {
   // Étagère
   'shelf.max': 30,
 
+  // Écran de verrouillage
+  'lock.enabled': true,
+  'lock.idleMin': 5,            // minutes sans toucher au PC (0 = seulement avec « Verrouiller »)
+  'lock.lockWindows': true,     // au déverrouillage : vrai verrouillage Windows (code PIN)
+  'lock.media': 'cover',        // cover (grande miniature) | lyrics (paroles synchronisées)
+  'lock.weather': true,
+  'lock.quotes': true,
+  'lock.bg': 'wallpaper',       // wallpaper (fond du bureau) | gradient (dégradé animé)
+  'lock.dim': true,             // assombrir après 30 s
+  'lock.name': '',              // prénom dans « Bonsoir … » (vide = nom du compte Windows)
+
   // Météo
   'weather.place': { name: 'Lomé', country: 'Togo', lat: 6.1375, lon: 1.2123 },
 
@@ -141,6 +152,9 @@ const ENUMS = {
   'dock.layout': ['full', 'floating'],
   'island.passThrough': ['dwell', 'alt', 'always', 'off'],
   'dock.minAnim': ['windows', 'glide'],
+  'lock.media': ['cover', 'lyrics'],
+  'lock.bg': ['wallpaper', 'gradient'],
+  'lock.idleMin': [0, 2, 5, 10, 15, 30],
   'cursor.theme': ['blob', 'ghost', 'cat', 'neon', 'candy', 'flame', 'shadow', 'rolled', 'custom'],
   'cursor.size': [32, 48, 64, 96, 128]
 };
@@ -153,6 +167,7 @@ function valid(key, value) {
   if (key === 'size') return value === 'auto' || [1, 1.15, 1.3, 1.5].includes(value);
   if (key === 'appearance.offsetY') return Number.isFinite(value) && value >= 0 && value <= 80;
   if (key === 'dock.margin') return Number.isFinite(value) && value >= 0 && value <= 40;
+  if (key === 'lock.name') return typeof value === 'string' && value.length <= 30;
   if (key === 'dock.maxApps') return [0, 6, 8, 10, 12, 16].includes(value);
   if (Array.isArray(def)) return Array.isArray(value) && value.every((v) => typeof v === 'string');
   if (key === 'cc.tiles') {
