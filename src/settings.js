@@ -110,7 +110,8 @@ const DEFAULTS = {
   // Fichiers Island
   'files.winE': true,           // Windows + E ouvre Fichiers Island
   'files.fromIsland': true,     // dossiers ouverts depuis Island (dock, menu, étagère)
-  'files.default': false,       // dossiers ouverts par toutes les applis (double-clic sur le bureau…)
+  'files.default': false,
+  'files.takeover': true,       // une fenêtre de l'Explorateur s'ouvre : elle est remplacée par Fichiers Island       // dossiers ouverts par toutes les applis (double-clic sur le bureau…)
   'files.dialogHelper': true,   // barre « Aller vers… » à côté des fenêtres Ouvrir / Enregistrer sous
   'files.hidden': false,
   'files.ext': true,

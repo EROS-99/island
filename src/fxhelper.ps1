@@ -134,6 +134,18 @@ namespace IslandFx {
     }
   }
 
+  public static class Cab {
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr p, IntPtr after, string cls, string title);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    // Fenêtres « CabinetWClass » = fenêtres de l'Explorateur de fichiers
+    public static long[] List() {
+      var l = new System.Collections.Generic.List<long>();
+      IntPtr h = IntPtr.Zero;
+      while ((h = FindWindowEx(IntPtr.Zero, h, "CabinetWClass", null)) != IntPtr.Zero) l.Add(h.ToInt64());
+      return l.ToArray();
+    }
+  }
+
   public static class Props {
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern bool SHObjectProperties(IntPtr h, uint type, string name, string page);
     public static bool Show(string path) { return SHObjectProperties(IntPtr.Zero, 2, path, null); }
@@ -299,6 +311,7 @@ function Do-Cmd($c) {
       'clipset'  { Set-FileClip @($c.paths) ([bool]$c.cut) }
       'clipget'  { $r = Get-FileClip; $res.paths = @($r.paths); $res.cut = $r.cut }
       'props'    { $res.done = [IslandFx.Props]::Show([string]$c.path) }
+      'takeover' { $script:takeOn = [bool]$c.on; $script:cabSeen = @{}; foreach ($h in [IslandFx.Cab]::List()) { $script:cabSeen[$h] = 1 } }
       'netview'  { $res.list = @(Net-View ([string]$c.server)) }
     }
   } catch { $res.ok = $false; $res.error = $_.Exception.Message }
@@ -318,6 +331,18 @@ Write-Json @{ type = 'ready' }
 $stdin = [Console]::In
 $pending = $stdin.ReadLineAsync()
 $dlgOn = $false
+$takeOn = $false
+$cabSeen = @{}
+# Chemin d'une fenêtre de l'Explorateur (elle met un instant à connaître son dossier)
+function Cab-Path([long]$h) {
+  for ($i = 0; $i -lt 12; $i++) {
+    foreach ($w in $shell.Windows()) {
+      try { if ([long]$w.HWND -eq $h) { $p = [string]$w.Document.Folder.Self.Path; if ($p) { return @{ path = $p; win = $w } } } } catch { }
+    }
+    Start-Sleep -Milliseconds 120
+  }
+  return $null
+}
 $dlg = [IntPtr]::Zero
 $dlgKey = ''
 $tick = 0
@@ -358,6 +383,30 @@ while ($true) {
           Write-Json @{ type = 'dlg'; hwnd = [int64]$p[0]; l = [int]$p[1]; t = [int]$p[2]; r = [int]$p[3]; b = [int]$p[4]; title = $p[5] }
         }
       }
+    } catch { }
+  }
+
+  # Nouvelle fenêtre de l'Explorateur : on la ferme et Fichiers Island l'ouvre à sa place
+  if ($takeOn) {
+    try {
+      $now = [IslandFx.Cab]::List()
+      foreach ($h in $now) {
+        if ($cabSeen.ContainsKey($h)) { continue }
+        $cabSeen[$h] = 1
+        $r = Cab-Path $h
+        if (-not $r) { continue }
+        $p = $r.path
+        $target = $null
+        if ($p -match '^[A-Za-z]:\\' -or $p -match '^\\\\') { $target = $p }
+        elseif ($p -match '20D04FE0-3AEA-1069-A2D8-08002B30309D') { $target = 'island:pc' }
+        elseif ($p -match 'F874310E-B6B7-47DC-BC84-B9E6B38F5903|679F85CB-0220-4080-B29B-5540CC05AAB6') { $target = 'island:home' }
+        elseif ($p -match 'F02C1A0D-BE21-4350-88B0-7367FC96EF3C') { $target = 'island:network' }
+        if ($target) {
+          try { $r.win.Quit() } catch { }
+          Write-Json @{ type = 'explorer'; path = $target }
+        }
+      }
+      foreach ($k in @($cabSeen.Keys)) { if ($now -notcontains $k) { $cabSeen.Remove($k) } }
     } catch { }
   }
 

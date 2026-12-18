@@ -44,7 +44,8 @@ function startHelper() {
     if (ev.type === 'ready') { log('[fichiers] pont Windows prêt'); applyHelperSettings(); return; }
     if (ev.type === 'res') { const w = waiting.get(ev.id); if (w) { waiting.delete(ev.id); clearTimeout(w.t); w.resolve(ev); } return; }
     if (ev.type === 'wine') { if (onWinE) onWinE(); return; }
-    if (ev.type === 'dlg') { if (onDlg) onDlg(ev); }
+    if (ev.type === 'dlg') { if (onDlg) onDlg(ev); return; }
+    if (ev.type === 'explorer') { log('[fichiers] fenêtre de l\'Explorateur remplacée :', ev.path); reveal(ev.path); }
   });
   proc.stderr.on('data', (d) => log('[fichiers] pont :', d.toString().trim().slice(0, 300)));
   proc.on('exit', (code) => {
@@ -80,6 +81,7 @@ function applyHelperSettings() {
   if (!proc) return;
   helper('wine', { on: !!settings.get('files.winE') });
   helper('dlg', { on: !!settings.get('files.dialogHelper') });
+  helper('takeover', { on: !!settings.get('files.takeover') });
 }
 
 // ---------- Liste d'un dossier ----------
@@ -393,6 +395,10 @@ function open(target, opts = {}) {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, plugins: true, sandbox: false }
   });
   wins.add(w);
+  // Rangée avec l'Explorateur (dock d'Island et barre de Windows), avec son icône
+  if (isWin) {
+    try { w.setAppDetails({ appId: 'Microsoft.Windows.Explorer', appIconPath: path.join(process.env.WINDIR || 'C:\\Windows', 'explorer.exe'), appIconIndex: 0 }); } catch { }
+  }
   const q = { acrylic: acrylic ? '1' : '0' };
   if (t) q.path = t;
   if (opts.select) q.select = opts.select;
@@ -413,6 +419,7 @@ function open(target, opts = {}) {
 // Ouvrir un dossier, ou montrer un fichier dans son dossier
 function reveal(p) {
   if (!p) return open(null);
+  if (/^island:/.test(p)) return open(p);
   let st = null; try { st = fs.statSync(p); } catch { }
   if (st && !st.isDirectory()) return open(path.dirname(p), { select: p });
   return open(p);
@@ -721,9 +728,9 @@ function init(opts) {
   handlers();
   onWinE = () => { log('[fichiers] Windows + E'); open(null, { newWindow: true }); };
   onDlg = (ev) => showDlgHelper(ev);
-  if (settings.get('files.winE') || settings.get('files.dialogHelper')) setTimeout(startHelper, 4000);
+  if (settings.get('files.winE') || settings.get('files.dialogHelper') || settings.get('files.takeover')) setTimeout(startHelper, 4000);
   settings.onChange((key, value) => {
-    if (key === 'files.winE' || key === 'files.dialogHelper') { if (value) startHelper(); applyHelperSettings(); }
+    if (key === 'files.winE' || key === 'files.dialogHelper' || key === 'files.takeover') { if (value) startHelper(); applyHelperSettings(); }
     if (key === 'files.default') setDefault(!!value);
     if (key === 'files.theme' || key === 'files.hidden' || key === 'files.ext') sendAll('fx:prefs', { theme: settings.get('files.theme'), hidden: !!settings.get('files.hidden'), ext: settings.get('files.ext') !== false });
   });

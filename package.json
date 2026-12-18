@@ -1,6 +1,6 @@
 {
   "name": "island",
-  "version": "0.27.1",
+  "version": "0.27.2",
   "description": "Dynamic Island pour Windows",
   "main": "src/main.js",
   "scripts": {
@@ -10,14 +10,15 @@
   "author": "Henoc GOZAN",
   "license": "MIT",
   "devDependencies": {
-    "electron": "^33.2.0",
-    "electron-builder": "^25.1.8"
+    "electron": "33.4.11",
+    "electron-builder": "25.1.8"
   },
   "dependencies": {
     "electron-updater": "^6.3.9",
     "sql.js": "^1.17.0"
   },
   "build": {
+    "electronVersion": "33.4.11",
     "appId": "tg.henoc.island",
     "productName": "Island",
     "copyright": "Henoc GOZAN",

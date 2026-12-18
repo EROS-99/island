@@ -129,6 +129,8 @@ const SECTIONS = [
     { title: 'Remplacer l\'Explorateur', rows: [
       { type: 'toggle', key: 'files.winE', label: 'Windows + E ouvre Fichiers Island' },
       { type: 'toggle', key: 'files.fromIsland', label: 'Dossiers ouverts depuis Island', desc: 'Dock, menu Démarrer, étagère, « afficher dans le dossier »' },
+      { type: 'toggle', key: 'files.takeover', label: 'Remplacer les fenêtres de l\'Explorateur',
+        desc: 'Toute fenêtre de l\'Explorateur qui s\'ouvre (Ce PC, Téléchargements, un dossier…) est refermée et rouverte dans Fichiers Island, au même endroit. Panneau de configuration et Corbeille restent à Windows.' },
       { type: 'toggle', key: 'files.default', label: 'Dossiers ouverts par toutes les applis',
         desc: 'Double-clic sur un dossier du bureau, raccourcis… Désactive ce réglage avant de désinstaller Island. Le bureau et les fenêtres « Enregistrer sous » restent ceux de Windows.' },
       { type: 'toggle', key: 'files.dialogHelper', label: 'Aide « Ouvrir / Enregistrer sous »', desc: 'Une petite liste « Aller vers… » apparaît à côté : dossiers ouverts dans Fichiers Island, récents, épinglés' }

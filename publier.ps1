@@ -92,17 +92,24 @@ if ($LASTEXITCODE -ne 0) {
   if ($LASTEXITCODE -ne 0) { Stop-Erreur "Envoi du code impossible." }
 }
 
+# 6 bis. Outils du projet présents ? (nouveau dossier, nouveau PC : on les installe)
+if (-not (Test-Path 'node_modules\electron-builder') -or -not (Test-Path 'node_modules\electron-updater')) {
+  Etape "Installation des outils (npm install)"
+  for ($i = 1; $i -le 3; $i++) { npm.cmd install; if ($LASTEXITCODE -eq 0) { break }; Start-Sleep -Seconds 15 }
+  if ($LASTEXITCODE -ne 0) { Stop-Erreur "npm install a échoué (connexion ?). Relance la publication." }
+}
+
 # 7. Construction de l'installateur (sur ce PC, sans rien envoyer)
 Etape "Construction de l'installateur (quelques minutes la première fois)"
 # La construction télécharge parfois des fichiers depuis GitHub (Electron, outils d'installation) :
 # si la connexion coupe, on réessaie (jusqu'à 3 fois, 20 s d'écart)
 $construit = $false
 for ($essai = 1; $essai -le 3 -and -not $construit; $essai++) {
-  if ($essai -ge 2) { Write-Host "Connexion à GitHub coupée : nouvel essai $essai/3 dans 20 s..." -ForegroundColor Yellow; Start-Sleep -Seconds 20 }
-  npx.cmd electron-builder --win --publish never
+  if ($essai -ge 2) { Write-Host "La construction a échoué : nouvel essai $essai/3 dans 20 s..." -ForegroundColor Yellow; Start-Sleep -Seconds 20 }
+  npx.cmd --no electron-builder --win --publish never
   if ($LASTEXITCODE -eq 0) { $construit = $true }
 }
-if (-not $construit) { Stop-Erreur 'La construction a échoué 3 fois (souvent la connexion à GitHub). Réessaie plus tard ; si ça persiste, envoie une capture des messages ci-dessus.' }
+if (-not $construit) { Stop-Erreur "La construction a échoué 3 fois. Si tu vois « Cannot create symbolic link » : active le Mode développeur de Windows (Paramètres > Système > Espace développeurs). Sinon, envoie une capture des messages ci-dessus." }
 $exe = "dist\Island-Setup-$version.exe"
 $files = @($exe, "$exe.blockmap", 'dist\latest.yml')
 foreach ($f in $files) { if (-not (Test-Path $f)) { Stop-Erreur "Fichier manquant après la construction : $f" } }
