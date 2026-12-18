@@ -61,7 +61,30 @@ function loadPins() {
     syncWindowsPins(fromWin);
   }
   try { fs.writeFileSync(winPinsFile(), JSON.stringify(fromWin.map((e) => e.key))); } catch { }
+  fixExplorerPins();
   savePins();
+}
+
+// L'Explorateur de fichiers arrive sous plusieurs formes (raccourci, identifiant « Microsoft.Windows.Explorer »,
+// explorer.exe ajouté par Island) : une seule épingle, reconnue par son identifiant, qui prend aussi Fichiers Island
+const EXPLORER_ID = 'Microsoft.Windows.Explorer';
+const isExplorerPin = (p) => /(^|\\)explorer\.exe$/i.test(p.exe || '') || norm(p.appId) === norm(EXPLORER_ID) || norm(p.aumid) === norm(EXPLORER_ID)
+  || /^(file explorer|explorateur( de fichiers)?)\.lnk$/i.test(path.basename(p.path || ''));
+function fixExplorerPins() {
+  if (process.platform !== 'win32') return;
+  const explorer = path.join(process.env.WINDIR || 'C:\\Windows', 'explorer.exe');
+  let first = null;
+  pins = pins.filter((p) => {
+    if (!isExplorerPin(p)) return true;
+    if (first) { if (p.winKey && !first.winKey) first.winKey = p.winKey; return false; }   // doublon
+    first = p;
+    p.exe = explorer;
+    p.aumid = EXPLORER_ID;
+    if (!/\.lnk$/i.test(p.path || '')) p.path = explorer;
+    delete p.appId;
+    p.name = 'Explorateur de fichiers';
+    return true;
+  });
 }
 
 // Épingles de la barre Windows, dans l'ordre de la barre :
@@ -132,6 +155,7 @@ function syncWindowsPins(fromWin) {
     added.push(pin.name);
   });
   if (added.length) log('[dock] ajoutées depuis la barre Windows :', added.join(', '));
+  fixExplorerPins();
 }
 function savePins() { try { fs.writeFileSync(pinsFile(), JSON.stringify(pins, null, 2)); } catch { } }
 
@@ -157,7 +181,7 @@ function importWindowsPins(fromWin) {
   const list = (fromWin || readWindowsPins()).map(pinFromWin);
   // L'Explorateur de fichiers n'est souvent pas dans ce dossier : on l'ajoute en premier
   const explorer = path.join(process.env.WINDIR || 'C:\\Windows', 'explorer.exe');
-  if (process.platform === 'win32' && !list.some((p) => norm(p.exe).endsWith('explorer.exe'))) {
+  if (process.platform === 'win32' && !list.some((p) => norm(p.exe).endsWith('explorer.exe') || isExplorerPin(p))) {
     list.unshift({ ...makePin(explorer), name: 'Explorateur de fichiers' });
   }
   log('[dock]', list.length, 'appli(s) épinglée(s) importée(s) depuis la barre Windows');
