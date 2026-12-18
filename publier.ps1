@@ -31,8 +31,26 @@ Write-Host "Compte : $login  ->  https://github.com/$repo"
 # 3. Le dépôt est noté dans package.json (sert aux mises à jour automatiques)
 npm.cmd pkg set "repository=github:$repo" *> $null
 
-# 4. Dépôt Git local
-if (-not (Test-Path .git)) { git init -b main *> $null }
+# 4. Dépôt Git local (nouveau PC : on se raccroche à l'historique déjà sur GitHub)
+if (-not (Test-Path .git)) {
+  git init -b main *> $null
+  gh repo view $repo *> $null
+  if ($LASTEXITCODE -eq 0) {
+    git remote add origin "https://github.com/$repo.git" *> $null
+    git fetch origin *> $null
+    $branche = "$(gh repo view $repo --json defaultBranchRef --jq .defaultBranchRef.name 2>$null)".Trim()
+    if (-not $branche) { $branche = 'main' }
+    git reset --soft "origin/$branche" *> $null
+    git branch -M $branche *> $null
+  }
+}
+
+# 4 bis. Sécurité : ne jamais publier une version plus ancienne que celle déjà en ligne
+$enLigne = "$(gh release view --repo $repo --json tagName --jq .tagName 2>$null)".Trim().TrimStart('v')
+$local = (Get-Content package.json -Raw -Encoding UTF8 | ConvertFrom-Json).version
+if ($enLigne -and ([version]$local -lt [version]$enLigne)) {
+  Stop-Erreur "Ce dossier contient la v$local, mais la v$enLigne est déjà en ligne. Utilise le dossier de la dernière version (zip le plus récent)."
+}
 if (-not "$(git config user.name)") {
   git config user.name $login
   git config user.email "$login@users.noreply.github.com"

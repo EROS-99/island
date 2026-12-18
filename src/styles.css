@@ -620,3 +620,29 @@ body.notch .island::before { left: -10px; background: radial-gradient(circle at 
 body.notch .island::after { right: -10px; background: radial-gradient(circle at 100% 100%, transparent 9.5px, #000 10px); }
 /* le contenu reste dans la forme (les coins arrondis du bas) */
 body.notch .island > .compact, body.notch .island > .expanded, body.notch .island > .idle-bg { border-radius: inherit; overflow: hidden; }
+
+/* ---------- Petit rond à côté de la pilule ---------- */
+.bubble {
+  position: absolute; top: 8px; left: 0; width: 34px; height: 34px; border-radius: 50%;
+  background: #000; box-shadow: 0 6px 20px rgba(0,0,0,.35); display: grid; place-items: center;
+  pointer-events: none; opacity: 0; transform: scale(.2);
+  transition: transform .45s cubic-bezier(.32, 1.4, .5, 1), opacity .2s;
+}
+.bubble.on { opacity: 1; transform: scale(1); }
+body.notch .bubble { top: 2px; }
+.b-ring { position: absolute; inset: 0; width: 34px; height: 34px; transform: rotate(-90deg); }
+.b-ring circle { fill: none; stroke-width: 2.6; }
+.b-bg { stroke: rgba(255,255,255,.14); }
+.b-fg { stroke: #30d158; stroke-linecap: round; stroke-dasharray: 94.25; stroke-dashoffset: 94.25; transition: stroke-dashoffset .4s ease, stroke .3s; }
+.bubble:not(.b-ring-on) .b-ring { display: none; }
+.bubble.b-spin .b-ring { animation: bspin 1s linear infinite; }
+.bubble.b-spin .b-fg { stroke-dashoffset: 66 !important; }
+@keyframes bspin { from { transform: rotate(-90deg); } to { transform: rotate(270deg); } }
+.b-ic { position: relative; width: 16px; height: 16px; color: #fff; display: grid; place-items: center; }
+.b-ic svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.bubble.b-ring-on .b-ic svg { width: 13px; height: 13px; }
+.bubble.b-done .b-ic { color: #30d158; }
+.bubble.b-bounce .b-ic { animation: bbounce .9s cubic-bezier(.3,1.6,.5,1) 2; }
+@keyframes bbounce { 30% { transform: translateY(-4px); } 60% { transform: translateY(1px); } }
+.bubble.b-pop .b-ic { animation: bpop .5s cubic-bezier(.3,1.6,.5,1); }
+@keyframes bpop { from { transform: scale(.4); } }

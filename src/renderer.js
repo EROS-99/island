@@ -1040,10 +1040,70 @@ const DEVICE = {
   usb: ['🔌', 'Appareil USB']
 };
 
+// ================= Petit rond à côté de la pilule =================
+// Quand la musique occupe la pilule, les petites infos passent dans ce rond au lieu de la remplacer.
+const BUBBLE_IC = {
+  down: '<svg viewBox="0 0 24 24"><path d="M12 4v12M6 11l6 6 6-6"/></svg>',
+  check: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></svg>',
+  inbox: '<svg viewBox="0 0 24 24"><path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M5.5 5h13L21 13v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5z"/></svg>',
+  clip: '<svg viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h4"/></svg>',
+  folder: '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+  caps: '<svg viewBox="0 0 24 24"><path d="M12 4l7 8h-4v7H9v-7H5z"/></svg>',
+  capsOff: '<svg viewBox="0 0 24 24"><path d="M12 20l7-8h-4V5H9v7H5z"/></svg>',
+  warn: '<svg viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/></svg>'
+};
+const bubbleEl = $('bubble');
+let bubbleTimer = null, bubbleRaf = null, bubbleKind = null;
+const musicOn = () => pill.classList.contains('music');
+function placeBubble() {
+  const r = pill.getBoundingClientRect();
+  const gap = 6, size = 34;
+  let left = r.right + gap;
+  if (left + size > innerWidth - 2) left = r.left - gap - size;   // pilule collée à droite : rond à gauche
+  bubbleEl.style.left = Math.round(left) + 'px';
+  if (bubbleEl.classList.contains('on')) bubbleRaf = requestAnimationFrame(placeBubble);
+}
+// kind : 'progress' (pct ou null = en cours) | 'b-done' | 'received' | 'copy' | 'caps' | 'error'
+function bubble(kind, opts = {}) {
+  clearTimeout(bubbleTimer);
+  const ic = $('b-ic');
+  const cls = ['bubble', 'on'];
+  let icon = '', life = 0;
+  if (kind === 'progress') {
+    cls.push('b-ring-on');
+    icon = opts.folder ? BUBBLE_IC.folder : BUBBLE_IC.down;
+    if (opts.pct == null) cls.push('b-spin');
+    else $('b-fg').style.strokeDashoffset = String(94.25 * (1 - Math.max(0, Math.min(100, opts.pct)) / 100));
+    life = 9000;   // sécurité si plus aucune nouvelle
+  } else if (kind === 'done') {
+    cls.push('b-ring-on', 'b-done', 'b-pop'); icon = BUBBLE_IC.check; life = 1800;
+    $('b-fg').style.strokeDashoffset = '0';
+  } else if (kind === 'received') { cls.push('b-bounce'); icon = BUBBLE_IC.inbox; life = 3200; }
+  else if (kind === 'copy') { cls.push('b-pop'); icon = BUBBLE_IC.clip; life = 1600; }
+  else if (kind === 'caps') { cls.push('b-pop'); icon = opts.on ? BUBBLE_IC.caps : BUBBLE_IC.capsOff; life = 1500; }
+  else if (kind === 'error') { cls.push('b-pop'); icon = BUBBLE_IC.warn; life = 2500; }
+  // Même animation relancée si le même type revient
+  if (bubbleKind !== kind || kind !== 'progress') { bubbleEl.className = 'bubble'; void bubbleEl.offsetWidth; }
+  bubbleEl.className = cls.join(' ');
+  if (ic.innerHTML !== icon) ic.innerHTML = icon;
+  bubbleKind = kind;
+  bubbleEl.title = opts.title || '';
+  cancelAnimationFrame(bubbleRaf);
+  placeBubble();
+  bubbleTimer = setTimeout(hideBubble, life);
+}
+function hideBubble() {
+  clearTimeout(bubbleTimer);
+  bubbleEl.classList.remove('on');
+  bubbleKind = null;
+  setTimeout(() => cancelAnimationFrame(bubbleRaf), 300);
+}
+
 api.onActivity((ev) => {
   // Verr. Maj : bref, puis retour à l'état normal
   if (ev.source === 'keys' && ev.type === 'caps') {
     if (!S['activity.capslock']) return;
+    if (musicOn()) { bubble('caps', { on: ev.on }); return; }
     showAlert(ev.on ? '🔠' : '🔡', ev.on ? 'Majuscules activées' : 'Majuscules désactivées', null, 'water',
       { duration: 1500, sound: false, small: true });
     return;
@@ -1051,6 +1111,7 @@ api.onActivity((ev) => {
   // Copie : on dit QUOI a été copié (texte, image…), jamais le contenu
   if (ev.source === 'clipboard' && ev.type === 'copied') {
     if (!S['activity.copy']) return;
+    if (musicOn()) { bubble('copy'); return; }
     const what = { text: 'Texte copié', image: 'Image copiée', files: 'Fichier copié' }[ev.kind] || 'Copié';
     showAlert('📋', what, ev.kind === 'text' ? 'files' : null, 'water', { duration: 1500, sound: false, small: true });
     return;
@@ -1059,8 +1120,15 @@ api.onActivity((ev) => {
   // Copies de Fichiers Island
   if (ev.source === 'fxcopy') {
     if (!S['activity.downloads']) return;
+    const big = ev.total > 5e6 || (ev.kind !== 'copy' && ev.kind !== 'move');
+    if (musicOn() || bubbleKind === 'progress') {
+      if (!big) return;
+      if (ev.state === 'run') bubble('progress', { pct: ev.total > 1 ? ev.pct : null, folder: true });
+      else bubble(ev.state === 'done' ? 'done' : 'error');
+      return;
+    }
     if (ev.state === 'run') {
-      if (ev.total > 5e6 || ev.kind !== 'copy' && ev.kind !== 'move') showActivity('📁', `${ev.label}${ev.name ? ' · ' + ev.name : ''}`, ev.total > 1 ? `${ev.pct} %${ev.speed > 1e5 ? ' · ' + fmtSize(ev.speed) + '/s' : ''}` : '…');
+      if (big) showActivity('📁', `${ev.label}${ev.name ? ' · ' + ev.name : ''}`, ev.total > 1 ? `${ev.pct} %${ev.speed > 1e5 ? ' · ' + fmtSize(ev.speed) + '/s' : ''}` : '…');
     } else {
       hideActivity();
       if (ev.total > 5e6 || ev.kind === 'zip' || ev.kind === 'unzip') showAlert(ev.state === 'done' ? '✅' : '⚠️', ev.state === 'done' ? `${ev.label} terminée` : `${ev.label} : problème`, null, 'water', { duration: 2500, sound: false, small: true });
@@ -1069,16 +1137,22 @@ api.onActivity((ev) => {
   }
 
   if (ev.source === 'download') {
-    if (ev.type === 'progress' && S['activity.downloads']) {
+    if (ev.type === 'progress' && S['activity.downloads'] && musicOn()) {
+      hideActivity();
+      bubble('progress', { pct: null });   // le navigateur ne dit pas la taille totale : anneau qui tourne
+    } else if (ev.type === 'progress' && S['activity.downloads']) {
+      if (bubbleKind === 'progress') hideBubble();
       const more = ev.count > 1 ? ` · +${ev.count - 1}` : '';
       const speed = ev.speed > 1000 ? ` · ${fmtSize(ev.speed)}/s` : '';
       showActivity('⬇️', ev.name, `${fmtSize(ev.size)}${speed}${more}`);
     } else if (ev.type === 'idle') {
       hideActivity();
+      if (bubbleKind === 'progress') hideBubble();
     } else if (ev.type === 'done') {
       const isDl = ev.kind === 'download';
       if ((isDl && !S['activity.downloads']) || (!isDl && !S['activity.received'])) return;
       hideActivity();
+      if (musicOn() || bubbleKind === 'progress') { bubble(isDl ? 'done' : 'received'); return; }
       showAlert(isDl ? '✅' : '📥', isDl ? 'Téléchargement terminé' : 'Fichier reçu', 'files', 'water',
         { sub: `${ev.name} · ${fmtSize(ev.size)}`, duration: 5000 });
     }
