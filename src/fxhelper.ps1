@@ -442,6 +442,7 @@ while ($true) {
           if ($sel -and ($sel -match '^[A-Za-z]:\\' -or $sel -match '^\\\\')) { $ev.select = $sel }
           Write-Json $ev
         }
+      }
       foreach ($k in @($cabSeen.Keys)) { if ($cabs -notcontains $k) { $cabSeen.Remove($k) } }
     } catch { }
   }
