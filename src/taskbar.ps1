@@ -1010,6 +1010,55 @@ $lastVol = ''
 $volTick = 0
 $iconQueue = New-Object System.Collections.Queue   # icônes d'applis à préparer, petit à petit
 
+# Icône d'une appli du Store (ou appli « empaquetée ») : lue dans son dossier d'installation,
+# version « sans fond » (unplated) comme dans le menu Démarrer de Windows
+$script:pkgDirs = $null
+function Get-PkgDir([string]$pfn) {
+  if (-not $script:pkgDirs) {
+    $script:pkgDirs = @{}
+    try { foreach ($p in Get-AppxPackage -ErrorAction Stop) { if ($p.InstallLocation) { $script:pkgDirs[$p.PackageFamilyName.ToLower()] = $p.InstallLocation } } } catch { }
+  }
+  return $script:pkgDirs[$pfn.ToLower()]
+}
+function Get-PackagedIcon([string]$aumid) {
+  try {
+    if ($aumid -notmatch '^([^!]+)!(.+)$') { return '' }
+    $pfn = $matches[1]; $appId = $matches[2]
+    $dir = Get-PkgDir $pfn
+    if (-not $dir) { $script:pkgDirs = $null; $dir = Get-PkgDir $pfn }   # appli installée depuis
+    if (-not $dir) { return '' }
+    $mf = Join-Path $dir 'AppxManifest.xml'
+    if (-not (Test-Path -LiteralPath $mf)) { return '' }
+    [xml]$m = Get-Content -LiteralPath $mf -Raw -Encoding UTF8
+    $apps = @($m.Package.Applications.Application)
+    $app = $apps | Where-Object { $_.Id -eq $appId } | Select-Object -First 1
+    if (-not $app) { $app = $apps | Select-Object -First 1 }
+    $logo = $null
+    if ($app -and $app.VisualElements) { $logo = $app.VisualElements.Square44x44Logo; if (-not $logo) { $logo = $app.VisualElements.Square150x150Logo } }
+    if (-not $logo) { $logo = $m.Package.Properties.Logo }
+    if (-not $logo) { return '' }
+    $base = Join-Path $dir ($logo -replace '/', '\')
+    $folder = Split-Path $base -Parent
+    $stem = [IO.Path]::GetFileNameWithoutExtension($base)
+    $ext = [IO.Path]::GetExtension($base)
+    $files = @(Get-ChildItem -LiteralPath $folder -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -like "$stem*$ext" -and $_.Name -notmatch 'contrast' })
+    $best = $null; $score = -1
+    foreach ($f in $files) {
+      $n = $f.Name.ToLower(); $s = 0
+      if ($n -match 'targetsize-(\d+)') {
+        $t = [int]$matches[1]
+        $s = if ($n -match 'altform-unplated') { 3000 } elseif ($n -match 'altform-lightunplated') { 2000 } else { 1000 }
+        $s += if ($t -ge 48 -and $t -le 256) { $t } else { [Math]::Min($t, 40) }
+      } elseif ($n -match 'scale-(\d+)') { $s = 500 + [int]$matches[1] / 10 }
+      else { $s = 100 }
+      if ($s -gt $score) { $score = $s; $best = $f.FullName }
+    }
+    if (-not $best -and (Test-Path -LiteralPath $base)) { $best = $base }
+    if (-not $best) { return '' }
+    return [Convert]::ToBase64String([IO.File]::ReadAllBytes($best))
+  } catch { return '' }
+}
+
 $lastSig = ''
 $tick = 0
 try {
@@ -1178,7 +1227,9 @@ try {
     $n = 0
     while ($iconQueue.Count -gt 0 -and $n -lt 12) {
       $id = $iconQueue.Dequeue(); $n++
-      $png = [IslandDock.ShellImage]::Png("shell:AppsFolder\$id", 64)
+      $png = ''
+      if ($id -match '!') { $png = Get-PackagedIcon $id }
+      if (-not $png) { $png = [IslandDock.ShellImage]::Png("shell:AppsFolder\$id", 64) }
       Write-Json @{ type = 'appicon'; id = $id; png = $png }
     }
 

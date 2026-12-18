@@ -258,7 +258,16 @@ function pinMatches(p, w) {
 
 // Appli web installée depuis un navigateur (YouTube depuis Brave…) : identifiant « …_crx_… »
 const isWebApp = (w) => /_crx_/i.test(w.aumid || '');
-const pinAumid = (p) => norm(p.aumid || (p.appId && p.appId.includes('_crx_') ? p.appId : '') || '');
+// Appli du Store (« Famille_éditeur!App ») : reconnue par son identifiant, icône lue dans l'appli
+const isPkgApp = (w) => /![^!]+$/.test(w.aumid || '') && !isWebApp(w);
+const pinAumid = (p) => norm(p.aumid || (p.appId && (p.appId.includes('_crx_') || p.appId.includes('!')) ? p.appId : '') || '');
+function pkgIcon(aumid) {
+  if (!aumid) return null;
+  for (const [k, v] of appIcons) if (v && norm(k) === norm(aumid)) return v;
+  if (!appIcons.has(aumid)) { appIcons.set(aumid, null); send({ cmd: 'appicons', ids: [aumid] }); }
+  return null;
+}
+const pkgName = (aumid) => { const a = (apps || []).find((x) => norm(x.id) === norm(aumid)); return a ? a.name : null; };
 async function state() {
   const items = [];
   const used = new Set();
@@ -277,7 +286,7 @@ async function state() {
     wins.forEach((w) => used.add(w.hwnd));
     items.push({
       key: 'pin:' + p.id, pinId: p.id, name: p.name, pinned: true,
-      icon: (p.appId && appIcons.get(p.appId)) || await bestIcon(p.exe, p.appId ? null : p.path, p),
+      icon: (p.appId && (appIcons.get(p.appId) || (p.appId.includes('!') && pkgIcon(p.appId)))) || await bestIcon(p.exe, p.appId ? null : p.path, p),
       windows: wins.map(slim), active: wins.some((w) => w.active)
     });
   }
@@ -285,16 +294,18 @@ async function state() {
   const groups = new Map();
   for (const w of windows) {
     if (used.has(w.hwnd)) continue;
-    const k = isWebApp(w) ? 'aumid:' + norm(w.aumid) : norm(w.exe) || 'hwnd:' + w.hwnd;
+    const k = isWebApp(w) || isPkgApp(w) ? 'aumid:' + norm(w.aumid) : norm(w.exe) || 'hwnd:' + w.hwnd;
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(w);
   }
   for (const [k, wins] of groups) {
     const exe = wins[0].exe;
     const web = k.startsWith('aumid:');
+    const pkg = web && isPkgApp(wins[0]);
     items.push({
-      key: 'run:' + k, exe, name: web ? (wins[0].title.split(/ [-–—] /).pop() || wins[0].title) : exe ? path.basename(exe).replace(/\.exe$/i, '') : wins[0].title, pinned: false,
-      icon: (web && windowIcons.get(k)) || await bestIcon(exe, null), windows: wins.map(slim), active: wins.some((w) => w.active)
+      key: 'run:' + k, exe,
+      name: pkg ? (pkgName(wins[0].aumid) || wins[0].title) : web ? (wins[0].title.split(/ [-–—] /).pop() || wins[0].title) : exe ? path.basename(exe).replace(/\.exe$/i, '') : wins[0].title, pinned: false,
+      icon: (pkg && pkgIcon(wins[0].aumid)) || (web && windowIcons.get(k)) || await bestIcon(exe, null), windows: wins.map(slim), active: wins.some((w) => w.active)
     });
   }
   return {
@@ -700,7 +711,7 @@ function onBridgeEvent(ev) {
         appIcons.set(ev.id, 'data:image/png;base64,' + ev.png);
         saveAppIcons();
         sendLauncherSoon();
-        if (pins.some((p) => p.appId === ev.id)) push();
+        if (pins.some((p) => p.appId === ev.id) || windows.some((w) => norm(w.aumid) === norm(ev.id))) push();
       }
     } else if (ev.type === 'peek') {
       // Panneau des icônes cachées de Windows : le dock s'efface pour ne pas se superposer à la barre Windows
@@ -770,7 +781,7 @@ function launchShell(target) {
 
 // ---------- Lanceur d'applis ----------
 const appsFile = () => path.join(app.getPath('userData'), 'apps.json');
-const appIconsFile = () => path.join(app.getPath('userData'), 'app-icons.json');
+const appIconsFile = () => path.join(app.getPath('userData'), 'app-icons-v2.json');   // v2 : vraies icônes des applis du Store
 let iconSaveTimer = null;
 
 function loadAppCache() {
