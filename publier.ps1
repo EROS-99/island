@@ -106,7 +106,7 @@ Etape "Construction de l'installateur (quelques minutes la première fois)"
 $construit = $false
 for ($essai = 1; $essai -le 3 -and -not $construit; $essai++) {
   if ($essai -ge 2) { Write-Host "La construction a échoué : nouvel essai $essai/3 dans 20 s..." -ForegroundColor Yellow; Start-Sleep -Seconds 20 }
-  npx.cmd --no electron-builder --win --publish never
+  & '.\node_modules\.bin\electron-builder.cmd' --win --publish never
   if ($LASTEXITCODE -eq 0) { $construit = $true }
 }
 if (-not $construit) { Stop-Erreur "La construction a échoué 3 fois. Si tu vois « Cannot create symbolic link » : active le Mode développeur de Windows (Paramètres > Système > Espace développeurs). Sinon, envoie une capture des messages ci-dessus." }
