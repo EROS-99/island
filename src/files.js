@@ -34,23 +34,31 @@ function sendAll(ch, data) { for (const w of wins) if (!w.isDestroyed()) w.webCo
 
 // ---------- Pont Windows (fxhelper.ps1) ----------
 let proc = null, seq = 0, stopping = false;
+// État du pont Windows, affiché dans Paramètres → Fichiers
+const helperState = { started: 0, ready: false, restarts: 0, lastError: '', lastEvent: '' };
 const waiting = new Map();
 let onWinE = null, onDlg = null;
 function startHelper() {
   if (!isWin || proc) return;
+  helperState.started = Date.now(); helperState.ready = false;
+  if (!fs.existsSync(SCRIPT)) { helperState.lastError = 'Script introuvable : ' + SCRIPT; log('[fichiers]', helperState.lastError); }
   proc = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', SCRIPT, '-ParentPid', String(process.pid)], { windowsHide: true });
+  proc.on('error', (e) => { helperState.lastError = 'PowerShell impossible à lancer : ' + e.message; log('[fichiers]', helperState.lastError); });
   readline.createInterface({ input: proc.stdout }).on('line', (line) => {
     let ev; try { ev = JSON.parse(line); } catch { return; }
-    if (ev.type === 'ready') { log('[fichiers] pont Windows prêt'); applyHelperSettings(); return; }
+    if (ev.type === 'ready') { helperState.ready = true; log('[fichiers] pont Windows prêt'); applyHelperSettings(); return; }
     if (ev.type === 'res') { const w = waiting.get(ev.id); if (w) { waiting.delete(ev.id); clearTimeout(w.t); w.resolve(ev); } return; }
     if (ev.type === 'wine') { if (onWinE) onWinE(); return; }
     if (ev.type === 'dlg') { if (onDlg) onDlg(ev); return; }
-    if (ev.type === 'log') { log('[fichiers] pont :', ev.msg); return; }
+    if (ev.type === 'log') { helperState.lastEvent = ev.msg; log('[fichiers] pont :', ev.msg); return; }
+    if (ev.type === 'explorer') helperState.lastEvent = 'Explorateur remplacé : ' + (ev.select || ev.path);
     if (ev.type === 'explorer') { log('[fichiers] Explorateur remplacé :', ev.select || ev.path); reveal(ev.select || ev.path); }
   });
-  proc.stderr.on('data', (d) => log('[fichiers] pont :', d.toString().trim().slice(0, 300)));
+  proc.stderr.on('data', (d) => { const t = d.toString().trim(); if (t) { helperState.lastError = t.slice(0, 400); log('[fichiers] pont (erreur) :', t.slice(0, 600)); } });
   proc.on('exit', (code) => {
     proc = null;
+    helperState.ready = false; helperState.restarts++;
+    if (!helperState.lastError) helperState.lastError = 'arrêté (code ' + code + ')';
     for (const w of waiting.values()) w.resolve({ ok: false, error: 'pont arrêté' });
     waiting.clear();
     if (!stopping) { log('[fichiers] pont arrêté (code ' + code + '), relance dans 5 s'); setTimeout(startHelper, 5000); }
@@ -633,6 +641,12 @@ function handlers() {
           return true;
         }
         case 'settings': settings.set(a.key, a.value); return true;
+        case 'status': {
+          let ping = null;
+          if (proc && helperState.ready) { const t0 = Date.now(); const r = await helper('drives', {}, 8000); ping = r.ok ? Date.now() - t0 : null; }
+          return { win: isWin, running: !!proc, ready: helperState.ready, ping, restarts: helperState.restarts, lastError: helperState.lastError, lastEvent: helperState.lastEvent,
+            winE: !!settings.get('files.winE'), takeover: !!settings.get('files.takeover'), script: SCRIPT };
+        }
         case 'openSettings': if (module.exports.openSettings) module.exports.openSettings('files'); return true;
         case 'dlgGo': {
           if (!dlgHwnd) return false;

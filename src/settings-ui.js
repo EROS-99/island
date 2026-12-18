@@ -125,7 +125,7 @@ const SECTIONS = [
   ] },
 
   { id: 'files', label: 'Fichiers', icon: 'files', color: '#0a84ff', groups: [
-    { rows: [{ type: 'openFiles' }] },
+    { rows: [{ type: 'openFiles' }, { type: 'filesStatus' }] },
     { title: 'Remplacer l\'Explorateur', rows: [
       { type: 'toggle', key: 'files.winE', label: 'Windows + E ouvre Fichiers Island' },
       { type: 'toggle', key: 'files.fromIsland', label: 'Dossiers ouverts depuis Island', desc: 'Dock, menu Démarrer, étagère, « afficher dans le dossier »' },
@@ -718,6 +718,31 @@ const builders = {
     const b = el('button', 'btn', 'Ouvrir');
     b.addEventListener('click', () => api.openFiles());
     row.appendChild(b);
+    return row;
+  },
+
+  filesStatus() {
+    const row = el('div', 'row');
+    const lb = labelBox('État', 'Vérification…');
+    row.appendChild(lb);
+    const b = el('button', 'btn', 'Revérifier');
+    const run = async () => {
+      const d = lb.querySelector('.desc') || lb.lastChild;
+      d.textContent = 'Vérification…';
+      const s = await api.fx('status').catch(() => null);
+      if (!s) { d.textContent = 'Impossible de vérifier.'; return; }
+      if (!s.win) { d.textContent = 'Fonctions Windows indisponibles (pas sur Windows).'; return; }
+      const parts = [];
+      parts.push(s.ready ? `✅ Partie Windows active${s.ping != null ? ` (répond en ${s.ping} ms)` : ''}` : s.running ? '⏳ Partie Windows en démarrage…' : '❌ Partie Windows arrêtée');
+      if (s.restarts) parts.push(`${s.restarts} redémarrage(s)`);
+      if (s.lastError) parts.push('Dernière erreur : ' + s.lastError);
+      if (s.lastEvent) parts.push('Dernier évènement : ' + s.lastEvent);
+      d.textContent = parts.join(' · ');
+      d.style.userSelect = 'text';
+    };
+    b.addEventListener('click', run);
+    row.appendChild(b);
+    setTimeout(run, 50);
     return row;
   },
 

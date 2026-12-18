@@ -1356,6 +1356,23 @@ window.addEventListener('keydown', (e) => {
 // Boutons précédent / suivant de la souris
 window.addEventListener('mouseup', (e) => { if (e.button === 3) back(); else if (e.button === 4) fwd(); });
 
+// ---------- Rafraîchissement automatique ----------
+// En plus de la surveillance de Windows : toutes les 2 s, on relit le dossier affiché et on ne
+// redessine que s'il a changé (nouveau téléchargement, fichier supprimé ailleurs…)
+const sigOf = (items) => items.map((x) => x.name + '|' + x.size + '|' + Math.round(x.mtime || 0)).sort().join('/');
+async function softRefresh(p) {
+  if (!p || p.search || !isReal(p.path) || document.querySelector('.rename')) return;
+  const r = await fx('list', { dir: p.path, hidden: PREF.hidden });
+  if (!r || !r.ok) return;
+  if (sigOf(r.items) === sigOf(p.items || [])) return;
+  const st = scrollEl(p).scrollTop;
+  p.items = r.items;
+  render(p);
+  scrollEl(p).scrollTop = st;
+}
+setInterval(() => { if (!document.hidden && curTab) curTab.panes.forEach(softRefresh); }, 2000);
+window.addEventListener('focus', () => { if (curTab) curTab.panes.forEach(softRefresh); });
+
 // ---------- Messages d'Island ----------
 api.onFx('fx:changed', (d) => { for (const t of tabs) for (const p of t.panes) if (p.id === Number(d.key) && !p.search && t === curTab) load(p); });
 api.onFx('fx:open', (d) => { newTab(d.path, d.select); });
