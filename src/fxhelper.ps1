@@ -336,6 +336,7 @@ $pending = $stdin.ReadLineAsync()
 $dlgOn = $false
 $takeOn = $false
 $cabSeen = @{}
+$cabWait = @{}
 # Chemin d'une fenêtre de l'Explorateur (elle met un instant à connaître son dossier)
 function Cab-Path([long]$h) {
   for ($i = 0; $i -lt 12; $i++) {
@@ -406,35 +407,41 @@ while ($true) {
         }
         foreach ($h in @($groups.Keys)) {
           $list = $groups[$h]
-          $before = if ($cabSeen.ContainsKey($h)) { [int]$cabSeen[$h] } else { 0 }
-          $cabSeen[$h] = $list.Count
-          if ($list.Count -le $before) { continue }
-          # les onglets nouveaux sont à la fin
-          for ($k = $before; $k -lt $list.Count; $k++) {
-            $w = $list[$k]
-            $p = ''; $sel = ''
-            for ($i = 0; $i -lt 10 -and -not $p; $i++) { try { $p = [string]$w.Document.Folder.Self.Path } catch { }; if (-not $p) { Start-Sleep -Milliseconds 120 } }
-            if (-not $p) { continue }
-            # le fichier mis en évidence arrive un peu après l'ouverture
-            for ($i = 0; $i -lt 6 -and -not $sel; $i++) {
-              try { $it = $w.Document.SelectedItems(); if ($it.Count -gt 0) { $sel = [string]$it.Item(0).Path } } catch { }
-              if (-not $sel) { Start-Sleep -Milliseconds 120 }
-            }
-            $target = $null
-            if ($p -match '^[A-Za-z]:\\' -or $p -match '^\\\\') { $target = $p }
-            elseif ($p -match '20D04FE0-3AEA-1069-A2D8-08002B30309D') { $target = 'island:pc' }
-            elseif ($p -match 'F874310E-B6B7-47DC-BC84-B9E6B38F5903|679F85CB-0220-4080-B29B-5540CC05AAB6') { $target = 'island:home' }
-            elseif ($p -match 'F02C1A0D-BE21-4350-88B0-7367FC96EF3C') { $target = 'island:network' }
-            if ($target) {
-              try { $w.Quit() } catch { }
-              $cabSeen[$h] = [Math]::Max(0, [int]$cabSeen[$h] - 1)
-              $ev = @{ type = 'explorer'; path = $target }
-              if ($sel -and ($sel -match '^[A-Za-z]:\\' -or $sel -match '^\\\\')) { $ev.select = $sel }
-              Write-Json $ev
-            }
+          $done = if ($cabSeen.ContainsKey($h)) { [int]$cabSeen[$h] } else { 0 }
+          if ($list.Count -lt $done) { $cabSeen[$h] = $list.Count; continue }   # onglet fermé
+          if ($list.Count -eq $done) { continue }
+          # les onglets nouveaux sont à la fin ; on ne les marque « vus » qu'une fois traités
+          $k = $done
+          $w = $list[$k]
+          $p = ''; $sel = ''
+          try { $p = [string]$w.Document.Folder.Self.Path } catch { }
+          if (-not $p) {
+            # dossier pas encore connu : on réessaie au tour suivant, au plus 6 s
+            if (-not $cabWait.ContainsKey($h)) { $cabWait[$h] = Get-Date; Write-Json @{ type = 'log'; msg = "Explorateur détecté, dossier pas encore connu" } }
+            if (((Get-Date) - $cabWait[$h]).TotalSeconds -lt 6) { continue }
+            Write-Json @{ type = 'log'; msg = "Explorateur : dossier introuvable, laissé tel quel" }
+            $cabWait.Remove($h); $cabSeen[$h] = $k + 1; continue
           }
+          $cabWait.Remove($h)
+          # le fichier mis en évidence (téléchargement…) arrive un peu après l'ouverture
+          for ($i = 0; $i -lt 8 -and -not $sel; $i++) {
+            try { $it = $w.Document.SelectedItems(); if ($it.Count -gt 0) { $sel = [string]$it.Item(0).Path } } catch { }
+            if (-not $sel) { Start-Sleep -Milliseconds 120 }
+          }
+          $target = $null
+          if ($p -match '^[A-Za-z]:\\' -or $p -match '^\\\\') { $target = $p }
+          elseif ($p -match '20D04FE0-3AEA-1069-A2D8-08002B30309D') { $target = 'island:pc' }
+          elseif ($p -match 'F874310E-B6B7-47DC-BC84-B9E6B38F5903|679F85CB-0220-4080-B29B-5540CC05AAB6') { $target = 'island:home' }
+          elseif ($p -match 'F02C1A0D-BE21-4350-88B0-7367FC96EF3C') { $target = 'island:network' }
+          if (-not $target) { Write-Json @{ type = 'log'; msg = "Explorateur laissé à Windows : $p" }; $cabSeen[$h] = $k + 1; continue }
+          $closed = $false
+          try { $w.Quit(); $closed = $true } catch { Write-Json @{ type = 'log'; msg = "fermeture impossible : $($_.Exception.Message)" } }
+          # l'onglet fermé disparaît de la liste : le compte reste le même ; sinon on le saute
+          $cabSeen[$h] = if ($closed) { $k } else { $k + 1 }
+          $ev = @{ type = 'explorer'; path = $target }
+          if ($sel -and ($sel -match '^[A-Za-z]:\\' -or $sel -match '^\\\\')) { $ev.select = $sel }
+          Write-Json $ev
         }
-      }
       foreach ($k in @($cabSeen.Keys)) { if ($cabs -notcontains $k) { $cabSeen.Remove($k) } }
     } catch { }
   }

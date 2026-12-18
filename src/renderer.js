@@ -941,6 +941,16 @@ setInterval(() => {
 
 // Bouton ⚙ : ouvre les paramètres
 $('open-settings').addEventListener('click', () => { closeIsland(); api.openSettings(); });
+// Éteindre Island : 1er clic = « Éteindre ? », 2e clic dans les 3 s = tout s'arrête (la barre Windows revient)
+let pwrTimer = null;
+$('power-off').addEventListener('click', (e) => {
+  e.stopPropagation();
+  const b = $('power-off');
+  if (b.classList.contains('armed')) { clearTimeout(pwrTimer); api.appAction('quit'); return; }
+  b.classList.add('armed');
+  b.parentElement.classList.add('pwr-armed');
+  pwrTimer = setTimeout(() => { b.classList.remove('armed'); b.parentElement.classList.remove('pwr-armed'); }, 3000);
+});
 
 // ================= Reprise des anciens réglages (versions ≤ 0.8) =================
 if (!S.migrated) {

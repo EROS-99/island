@@ -45,6 +45,7 @@ function startHelper() {
     if (ev.type === 'res') { const w = waiting.get(ev.id); if (w) { waiting.delete(ev.id); clearTimeout(w.t); w.resolve(ev); } return; }
     if (ev.type === 'wine') { if (onWinE) onWinE(); return; }
     if (ev.type === 'dlg') { if (onDlg) onDlg(ev); return; }
+    if (ev.type === 'log') { log('[fichiers] pont :', ev.msg); return; }
     if (ev.type === 'explorer') { log('[fichiers] Explorateur remplacé :', ev.select || ev.path); reveal(ev.select || ev.path); }
   });
   proc.stderr.on('data', (d) => log('[fichiers] pont :', d.toString().trim().slice(0, 300)));
@@ -79,6 +80,7 @@ function helperOnce(cmd, args = {}) {
 }
 function applyHelperSettings() {
   if (!proc) return;
+  log('[fichiers] Win+E :', !!settings.get('files.winE'), '· remplacer l\'Explorateur :', !!settings.get('files.takeover'), '· aide Enregistrer sous :', !!settings.get('files.dialogHelper'));
   helper('wine', { on: !!settings.get('files.winE') });
   helper('dlg', { on: !!settings.get('files.dialogHelper') });
   helper('takeover', { on: !!settings.get('files.takeover') });
