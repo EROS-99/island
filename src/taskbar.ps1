@@ -889,6 +889,9 @@ namespace IslandDock {
 '@
 
 # ---------- Centre de contrôle : luminosité et Bluetooth ----------
+function Get-Dark {
+  try { return ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -ErrorAction Stop).AppsUseLightTheme -eq 0) } catch { return $false }
+}
 function Get-Brightness {
   try { return [int](Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness -ErrorAction Stop | Select-Object -First 1).CurrentBrightness }
   catch { return -1 }   # écran externe / PC fixe : pas de réglage possible
@@ -1101,14 +1104,19 @@ try {
             elseif ($null -ne $c.level) { [IslandDock.Audio]::SetLevel([int]$c.level) }
             else { [IslandDock.Audio]::SetLevel([IslandDock.Audio]::Level() + [int]$c.delta) }
           }
-          'ccinfo'   { Write-Json @{ type = 'cc'; brightness = (Get-Brightness); bt = (Get-Bluetooth); saver = $(if ($hasBattery) { [IslandDock.Native]::Saver() } else { -1 }) } }
+          'ccinfo'   { Write-Json @{ type = 'cc'; brightness = (Get-Brightness); bt = (Get-Bluetooth); saver = $(if ($hasBattery) { [IslandDock.Native]::Saver() } else { -1 }); dark = (Get-Dark) } }
           'saver'    {
-            # Économie d'énergie : seuil à 100 % = activée tout de suite (sur batterie), 20 % = réglage habituel
-            $th = if ($c.on) { 100 } else { 20 }
-            & powercfg.exe /setdcvalueindex SCHEME_CURRENT SUB_ENERGYSAVER ESBATTTHRESHOLD $th 2>$null | Out-Null
-            & powercfg.exe /setactive SCHEME_CURRENT 2>$null | Out-Null
-            Start-Sleep -Milliseconds 400
-            Write-Json @{ type = 'cc'; brightness = (Get-Brightness); bt = (Get-Bluetooth); saver = [IslandDock.Native]::Saver() }
+            # Économie d'énergie : seuil à 100 % = activée tout de suite, sur batterie ET sur secteur
+            # (Windows 11 24H2 et plus) ; arrêt = réglage habituel (20 % sur batterie, jamais sur secteur).
+            # cmd /c : un message d'erreur de powercfg ne doit pas faire planter le script.
+            $dc = if ($c.on) { 100 } else { 20 }
+            $ac = if ($c.on) { 100 } else { 0 }
+            foreach ($a in @("/setdcvalueindex SCHEME_CURRENT SUB_ENERGYSAVER ESBATTTHRESHOLD $dc", "/setacvalueindex SCHEME_CURRENT SUB_ENERGYSAVER ESBATTTHRESHOLD $ac", '/setactive SCHEME_CURRENT')) {
+              try { cmd.exe /c "powercfg.exe $a >nul 2>&1" | Out-Null } catch { }
+            }
+            $now = -1
+            for ($i = 0; $i -lt 8; $i++) { Start-Sleep -Milliseconds 250; $now = [IslandDock.Native]::Saver(); if ($now -eq [int][bool]$c.on) { break } }
+            Write-Json @{ type = 'cc'; brightness = (Get-Brightness); bt = (Get-Bluetooth); saver = $now; saverWanted = [bool]$c.on; dark = (Get-Dark) }
           }
           'dark'     {
             # Mode sombre / clair pour Windows et les applis

@@ -311,7 +311,10 @@ function Do-Cmd($c) {
       'clipset'  { Set-FileClip @($c.paths) ([bool]$c.cut) }
       'clipget'  { $r = Get-FileClip; $res.paths = @($r.paths); $res.cut = $r.cut }
       'props'    { $res.done = [IslandFx.Props]::Show([string]$c.path) }
-      'takeover' { $script:takeOn = [bool]$c.on; $script:cabSeen = @{}; foreach ($h in [IslandFx.Cab]::List()) { $script:cabSeen[$h] = 1 } }
+      'takeover' {
+        $script:takeOn = [bool]$c.on; $script:cabSeen = @{}
+        foreach ($w in $shell.Windows()) { try { if ([string]$w.FullName -match 'explorer\.exe$') { $h = [long]$w.HWND; $script:cabSeen[$h] = 1 + [int]$script:cabSeen[$h] } } catch { } }
+      }
       'netview'  { $res.list = @(Net-View ([string]$c.server)) }
     }
   } catch { $res.ok = $false; $res.error = $_.Exception.Message }
@@ -386,27 +389,53 @@ while ($true) {
     } catch { }
   }
 
-  # Nouvelle fenêtre de l'Explorateur : on la ferme et Fichiers Island l'ouvre à sa place
+  # Nouvelle fenêtre OU nouvel onglet de l'Explorateur (« Afficher dans le dossier » d'un navigateur…) :
+  # on regarde quel dossier et quel fichier sont sélectionnés, on ferme, et Fichiers Island l'ouvre à sa place
   if ($takeOn) {
     try {
-      $now = [IslandFx.Cab]::List()
-      foreach ($h in $now) {
-        if ($cabSeen.ContainsKey($h)) { continue }
-        $cabSeen[$h] = 1
-        $r = Cab-Path $h
-        if (-not $r) { continue }
-        $p = $r.path
-        $target = $null
-        if ($p -match '^[A-Za-z]:\\' -or $p -match '^\\\\') { $target = $p }
-        elseif ($p -match '20D04FE0-3AEA-1069-A2D8-08002B30309D') { $target = 'island:pc' }
-        elseif ($p -match 'F874310E-B6B7-47DC-BC84-B9E6B38F5903|679F85CB-0220-4080-B29B-5540CC05AAB6') { $target = 'island:home' }
-        elseif ($p -match 'F02C1A0D-BE21-4350-88B0-7367FC96EF3C') { $target = 'island:network' }
-        if ($target) {
-          try { $r.win.Quit() } catch { }
-          Write-Json @{ type = 'explorer'; path = $target }
+      $cabs = [IslandFx.Cab]::List()
+      if ($cabs.Count -gt 0) {
+        $groups = @{}
+        foreach ($w in $shell.Windows()) {
+          try {
+            if ([string]$w.FullName -notmatch 'explorer\.exe$') { continue }
+            $h = [long]$w.HWND
+            if (-not $groups.ContainsKey($h)) { $groups[$h] = New-Object System.Collections.ArrayList }
+            [void]$groups[$h].Add($w)
+          } catch { }
+        }
+        foreach ($h in @($groups.Keys)) {
+          $list = $groups[$h]
+          $before = if ($cabSeen.ContainsKey($h)) { [int]$cabSeen[$h] } else { 0 }
+          $cabSeen[$h] = $list.Count
+          if ($list.Count -le $before) { continue }
+          # les onglets nouveaux sont à la fin
+          for ($k = $before; $k -lt $list.Count; $k++) {
+            $w = $list[$k]
+            $p = ''; $sel = ''
+            for ($i = 0; $i -lt 10 -and -not $p; $i++) { try { $p = [string]$w.Document.Folder.Self.Path } catch { }; if (-not $p) { Start-Sleep -Milliseconds 120 } }
+            if (-not $p) { continue }
+            # le fichier mis en évidence arrive un peu après l'ouverture
+            for ($i = 0; $i -lt 6 -and -not $sel; $i++) {
+              try { $it = $w.Document.SelectedItems(); if ($it.Count -gt 0) { $sel = [string]$it.Item(0).Path } } catch { }
+              if (-not $sel) { Start-Sleep -Milliseconds 120 }
+            }
+            $target = $null
+            if ($p -match '^[A-Za-z]:\\' -or $p -match '^\\\\') { $target = $p }
+            elseif ($p -match '20D04FE0-3AEA-1069-A2D8-08002B30309D') { $target = 'island:pc' }
+            elseif ($p -match 'F874310E-B6B7-47DC-BC84-B9E6B38F5903|679F85CB-0220-4080-B29B-5540CC05AAB6') { $target = 'island:home' }
+            elseif ($p -match 'F02C1A0D-BE21-4350-88B0-7367FC96EF3C') { $target = 'island:network' }
+            if ($target) {
+              try { $w.Quit() } catch { }
+              $cabSeen[$h] = [Math]::Max(0, [int]$cabSeen[$h] - 1)
+              $ev = @{ type = 'explorer'; path = $target }
+              if ($sel -and ($sel -match '^[A-Za-z]:\\' -or $sel -match '^\\\\')) { $ev.select = $sel }
+              Write-Json $ev
+            }
+          }
         }
       }
-      foreach ($k in @($cabSeen.Keys)) { if ($now -notcontains $k) { $cabSeen.Remove($k) } }
+      foreach ($k in @($cabSeen.Keys)) { if ($cabs -notcontains $k) { $cabSeen.Remove($k) } }
     } catch { }
   }
 

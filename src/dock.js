@@ -22,7 +22,7 @@ let overflowWin = null;     // panneau des applis en trop (bouton ⋯)
 let sideWin = null;         // îlot à gauche du dock (musique, minuteur)
 let launcherWin = null;     // menu Démarrer Island (bouton grille, touche Windows)
 let ccWin = null;           // centre de contrôle (Wi-Fi / son)
-const cc = { brightness: -1, bt: 'none', saver: -1 };
+const cc = { brightness: -1, bt: 'none', saver: -1, dark: false, note: '' };
 let apps = null;            // [{ name, id }] applis du menu Démarrer
 const appIcons = new Map(); // id -> icône (data URL), gardées sur le disque
 const side = { media: null, thumb: null, thumbKey: '', timer: null, width: 220 };
@@ -713,6 +713,13 @@ function onBridgeEvent(ev) {
       cc.brightness = ev.brightness;
       cc.bt = ev.bt;
       if (ev.saver !== undefined) cc.saver = ev.saver;
+      if (ev.dark !== undefined) cc.dark = !!ev.dark;
+      cc.note = '';
+      if (ev.saverWanted !== undefined && ev.saver !== (ev.saverWanted ? 1 : 0)) {
+        log('[cc] économie d\'énergie refusée par Windows (voulu :', ev.saverWanted, ', état :', ev.saver, ')');
+        cc.note = ev.saverWanted ? "Windows n'a pas activé l'économie d'énergie. Sur secteur, il faut Windows 11 24H2 ou plus récent ; sinon débranche le chargeur." : "Windows n'a pas désactivé l'économie d'énergie (batterie faible ?).";
+        cc.noteAt = Date.now();
+      }
       sendCC();
     } else if (ev.type === 'volume') {
       sys.volume = ev.level;
@@ -1158,6 +1165,8 @@ function onNetEvent(ev) {
 function ccData() {
   let dark = false;
   try { dark = require('electron').nativeTheme.shouldUseDarkColors; } catch { }
+  // juste après un clic sur « Mode sombre », Windows met un instant à changer : on garde ce qui a été demandé
+  if (cc.darkAt && Date.now() - cc.darkAt < 4000) dark = cc.dark;
   return { sys, cc: { ...cc, dark }, net: conn, tiles: settings.get('cc.tiles'), timer: side.timer && side.timer.visible ? side.timer : null };
 }
 function sendCC() { if (ccWin && !ccWin.isDestroyed()) ccWin.webContents.send('cc:data', ccData()); }
@@ -1232,7 +1241,7 @@ ipcMain.on('cc:action', (_e, a) => {
     // Cases ajoutées avec le crayon
     case 'tiles': if (Array.isArray(a.list)) settings.set('cc.tiles', a.list); sendCC(); break;
     case 'saver': cc.saver = a.on ? 1 : 0; sendCC(); send({ cmd: 'saver', on: !!a.on }); break;
-    case 'dark': send({ cmd: 'dark', on: !!a.on }); setTimeout(sendCC, 900); break;
+    case 'dark': cc.dark = !!a.on; cc.darkAt = Date.now(); setTimeout(sendCC, 4100); send({ cmd: 'dark', on: !!a.on }); sendCC(); break;
     case 'airplane': {
       // Mode avion : Wi-Fi et Bluetooth coupés (et rallumés en le désactivant)
       const on = !!a.on;

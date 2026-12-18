@@ -133,14 +133,33 @@ function tileState(id) {
       };
     }
     case 'mute': return { on: !!sys.mute };
-    case 'saver': return { on: cc.saver === 1, na: cc.saver === -1, title: cc.saver === -1 ? 'Pas de batterie sur ce PC' : "Économie d'énergie (sur batterie)" };
+    case 'saver': return { on: cc.saver === 1, na: cc.saver === -1, title: cc.saver === -1 ? 'Pas de batterie sur ce PC' : "Économie d'énergie" };
     case 'airplane': return { on: airplaneOn() };
     case 'dark': return { on: !!cc.dark };
     default: return {};
   }
 }
+let noteShown = 0;
+function showNote() {
+  const cc = data.cc || {};
+  let el = document.getElementById('cc-note');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'cc-note';
+    el.style.cssText = 'margin:8px 4px 0;padding:8px 10px;border-radius:10px;background:rgba(255,159,10,.16);color:#ffd08a;font-size:12px;line-height:1.35;display:none';
+    $('quick').after(el);
+  }
+  if (cc.note && cc.noteAt !== noteShown) {
+    noteShown = cc.noteAt;
+    el.textContent = cc.note;
+    el.style.display = 'block';
+    clearTimeout(showNote.t);
+    showNote.t = setTimeout(() => { el.style.display = 'none'; }, 7000);
+  }
+}
 function updateQuick() {
   if (!data) return;
+  showNote();
   document.querySelectorAll('#quick .q').forEach((q) => {
     const st = tileState(q.dataset.id);
     q.classList.toggle('on', !!st.on);
