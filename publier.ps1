@@ -38,14 +38,26 @@ if (-not "$(git config user.name)") {
   git config user.email "$login@users.noreply.github.com"
 }
 
-# 5. Si cette version est déjà en ligne, on passe à la suivante (0.8.0 -> 0.8.1)
+# 5. Cette version est-elle déjà en ligne ?
+#    - complète (installateur + latest.yml) : on passe à la suivante (0.8.0 -> 0.8.1)
+#    - à moitié envoyée (connexion coupée) : on la reprend et on la complète
 $version = (Get-Content package.json -Raw -Encoding UTF8 | ConvertFrom-Json).version
-gh release view "v$version" --repo $repo *> $null
-if ($LASTEXITCODE -eq 0) {
-  npm.cmd version patch --no-git-tag-version *> $null
-  $old = $version
-  $version = (Get-Content package.json -Raw -Encoding UTF8 | ConvertFrom-Json).version
-  Write-Host "La v$old existe déjà en ligne : publication en v$version" -ForegroundColor Yellow
+$assets = @(gh release view "v$version" --repo $repo --json assets --jq '.assets[].name' 2>$null) -join ','
+$exists = ($LASTEXITCODE -eq 0)
+$draft = "$(gh release view "v$version" --repo $repo --json isDraft --jq '.isDraft' 2>$null)".Trim() -eq 'true'
+$reprise = $false
+if ($exists) {
+  if (-not $draft -and $assets -match 'latest\.yml' -and $assets -match "Island-Setup-$([regex]::Escape($version))\.exe") {
+    npm.cmd version patch --no-git-tag-version *> $null
+    $old = $version
+    $version = (Get-Content package.json -Raw -Encoding UTF8 | ConvertFrom-Json).version
+    Write-Host "La v$old est déjà en ligne : publication en v$version" -ForegroundColor Yellow
+  } else {
+    $reprise = $true
+    Write-Host "La v$version est en ligne mais incomplète : on la reprend" -ForegroundColor Yellow
+    # Repassée en brouillon tout de suite : les Island installés retombent sur la version d'avant
+    gh release edit "v$version" --repo $repo --draft=true *> $null
+  }
 }
 
 # 6. Envoi du code sur GitHub
@@ -62,11 +74,44 @@ if ($LASTEXITCODE -ne 0) {
   if ($LASTEXITCODE -ne 0) { Stop-Erreur "Envoi du code impossible." }
 }
 
-# 7. Construction de l'installateur et publication
+# 7. Construction de l'installateur (sur ce PC, sans rien envoyer)
 Etape "Construction de l'installateur (quelques minutes la première fois)"
-$env:GH_TOKEN = "$(gh auth token)".Trim()
-npx.cmd electron-builder --win --publish always
-if ($LASTEXITCODE -ne 0) { Stop-Erreur 'La construction a échoué : envoie une capture des messages ci-dessus.' }
+# La construction télécharge parfois des fichiers depuis GitHub (Electron, outils d'installation) :
+# si la connexion coupe, on réessaie (jusqu'à 3 fois, 20 s d'écart)
+$construit = $false
+for ($essai = 1; $essai -le 3 -and -not $construit; $essai++) {
+  if ($essai -ge 2) { Write-Host "Connexion à GitHub coupée : nouvel essai $essai/3 dans 20 s..." -ForegroundColor Yellow; Start-Sleep -Seconds 20 }
+  npx.cmd electron-builder --win --publish never
+  if ($LASTEXITCODE -eq 0) { $construit = $true }
+}
+if (-not $construit) { Stop-Erreur 'La construction a échoué 3 fois (souvent la connexion à GitHub). Réessaie plus tard ; si ça persiste, envoie une capture des messages ci-dessus.' }
+$exe = "dist\Island-Setup-$version.exe"
+$files = @($exe, "$exe.blockmap", 'dist\latest.yml')
+foreach ($f in $files) { if (-not (Test-Path $f)) { Stop-Erreur "Fichier manquant après la construction : $f" } }
+
+# 8. Mise en ligne : en brouillon (invisible pour les Island installés), fichier par fichier,
+#    avec de nouveaux essais si la connexion coupe. latest.yml en dernier.
+Etape "Mise en ligne de v$version"
+if (-not $exists) {
+  $commit = "$(git rev-parse HEAD)".Trim()
+  gh release create "v$version" --repo $repo --draft --title "Island $version" --notes "Island $version" --target $commit
+  if ($LASTEXITCODE -ne 0) { Stop-Erreur 'Création de la version sur GitHub impossible.' }
+}
+foreach ($f in $files) {
+  $taille = [math]::Round((Get-Item $f).Length / 1MB, 1)
+  $ok = $false
+  for ($essai = 1; $essai -le 5 -and -not $ok; $essai++) {
+    Write-Host "Envoi de $(Split-Path $f -Leaf) ($taille Mo), essai $essai/5..."
+    gh release upload "v$version" $f --repo $repo --clobber
+    if ($LASTEXITCODE -eq 0) { $ok = $true } else { Write-Host 'Connexion coupée, nouvel essai dans 10 s...' -ForegroundColor Yellow; Start-Sleep -Seconds 10 }
+  }
+  if (-not $ok) {
+    Stop-Erreur "Envoi impossible après 5 essais. La version reste en brouillon (aucun risque pour les Island installés). Relance « npm.cmd run publier » quand la connexion est meilleure : il reprendra là."
+  }
+}
+# Tout est arrivé : on publie
+gh release edit "v$version" --repo $repo --draft=false --latest
+if ($LASTEXITCODE -ne 0) { Stop-Erreur "Fichiers envoyés, mais la publication a échoué. Relance « npm.cmd run publier »." }
 
 Etape "Terminé : Island v$version est en ligne"
 Write-Host "Installateur : $PSScriptRoot\dist\Island-Setup-$version.exe"

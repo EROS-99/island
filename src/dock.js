@@ -727,6 +727,8 @@ function stopBridge() {
 function launch(pin) {
   const target = pin.path || pin.exe;
   log('[dock] lancement :', pin.name);
+  if (onFolder && isExplorer(target) && onFolder(null)) return;
+  if (onFolder && !/\.\w{2,5}$/.test(target) && !/^shell:/i.test(target) && fs.existsSync(target) && fs.statSync(target).isDirectory() && onFolder(target)) return;
   if (/^shell:/i.test(target)) { launchShell(target); return; }
   shell.openPath(target).then((err) => { if (err) log('[dock] impossible de lancer', target, ':', err); });
 }
@@ -1035,13 +1037,13 @@ function knownPath(p) {
 }
 ipcMain.on('launcher:file', (_e, p, how) => {
   if (!knownPath(p)) return;
-  if (how === 'folder') shell.showItemInFolder(p);
+  if (how === 'folder') { if (!(onFolder && onFolder(p))) shell.showItemInFolder(p); }
   else shell.openPath(p).then((err) => { if (err) log('[menu] impossible d\'ouvrir', p, ':', err); });
   closeLauncher();
 });
 ipcMain.on('launcher:folder', (_e, which) => {
-  if (which === 'explorer') launchShell('shell:MyComputerFolder');
-  else if (FOLDERS[which]) shell.openPath(app.getPath(FOLDERS[which]));
+  if (which === 'explorer') { if (!(onFolder && onFolder(null))) launchShell('shell:MyComputerFolder'); }
+  else if (FOLDERS[which]) { const p = app.getPath(FOLDERS[which]); if (!(onFolder && onFolder(p))) shell.openPath(p); }
   closeLauncher();
 });
 ipcMain.on('launcher:setting', (_e, id) => {
@@ -1236,6 +1238,9 @@ ipcMain.on('cc:action', (_e, a) => {
 });
 let onMediaCmd = null;
 let onLock = null;
+let onFolder = null;   // Fichiers Island : renvoie true s'il a ouvert le dossier
+function setFolderHandler(fn) { onFolder = fn; }
+const isExplorer = (p) => /(^|\\)explorer\.exe$/i.test(p || '');
 function setLockHandler(fn) { onLock = fn; }
 let onTimerCmd = null;
 function setCommands(media, timer) { onMediaCmd = media; onTimerCmd = timer; }
@@ -1530,4 +1535,4 @@ setInterval(() => {
 // Pour l'aperçu / les tests : remplace la liste des fenêtres
 function _testWindows(list) { windows = list; push(); }
 
-module.exports = { init, focusApp, setLockHandler, stop: disable, setFullscreen, setNet, setMedia, setTimer, setCommands, _openCC: openCC, _cc: (v) => { Object.assign(cc, v); sendCC(); }, _testWindows, _testSys: (v) => { Object.assign(sys, v); push(); }, isOpen: () => !!win };
+module.exports = { init, focusApp, setLockHandler, setFolderHandler, stop: disable, setFullscreen, setNet, setMedia, setTimer, setCommands, _openCC: openCC, _cc: (v) => { Object.assign(cc, v); sendCC(); }, _testWindows, _testSys: (v) => { Object.assign(sys, v); push(); }, isOpen: () => !!win };

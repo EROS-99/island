@@ -127,6 +127,12 @@ contextBridge.exposeInMainWorld('islandApi', {
   shelfReveal: (p) => ipcRenderer.send('shelf:reveal', p),
   shelfDrag: (p) => ipcRenderer.send('shelf:drag', p),
 
+  // Fichiers Island
+  fx: (cmd, a) => ipcRenderer.invoke('fx', cmd, a),
+  onFx: (ch, cb) => { if (/^fx:/.test(ch)) ipcRenderer.on(ch, (_e, d) => cb(d)); },
+  fxSend: (ch) => { if (/^fx:/.test(ch)) ipcRenderer.send(ch); },
+  openFiles: (p) => ipcRenderer.send('files:open', p || null),
+
   // Écran de verrouillage
   onLockData: (cb) => ipcRenderer.on('lock:data', (_e, d) => cb(d)),
   onLockMedia: (cb) => ipcRenderer.on('lock:media', (_e, m) => cb(m)),

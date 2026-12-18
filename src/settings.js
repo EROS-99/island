@@ -107,6 +107,16 @@ const DEFAULTS = {
   // Étagère
   'shelf.max': 30,
 
+  // Fichiers Island
+  'files.winE': true,           // Windows + E ouvre Fichiers Island
+  'files.fromIsland': true,     // dossiers ouverts depuis Island (dock, menu, étagère)
+  'files.default': false,       // dossiers ouverts par toutes les applis (double-clic sur le bureau…)
+  'files.dialogHelper': true,   // barre « Aller vers… » à côté des fenêtres Ouvrir / Enregistrer sous
+  'files.hidden': false,
+  'files.ext': true,
+  'files.theme': 'auto',        // auto | dark | light
+  'files.startAt': 'pc',        // pc | home
+
   // Écran de verrouillage
   'lock.enabled': true,
   'lock.idleMin': 5,            // minutes sans toucher au PC (0 = seulement avec « Verrouiller »)
@@ -155,6 +165,8 @@ const ENUMS = {
   'island.design': ['pill', 'notch'],
   'dock.minAnim': ['windows', 'glide'],
   'lock.media': ['cover', 'lyrics'],
+  'files.theme': ['auto', 'dark', 'light'],
+  'files.startAt': ['pc', 'home'],
   'lock.bg': ['wallpaper', 'gradient'],
   'lock.idleMin': [0, 2, 5, 10, 15, 30],
   'cursor.theme': ['blob', 'ghost', 'cat', 'neon', 'candy', 'flame', 'shadow', 'rolled', 'custom'],

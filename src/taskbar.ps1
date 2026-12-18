@@ -299,8 +299,12 @@ namespace IslandDock {
         string cls = c.ToString();
         if (cls == "Shell_TrayWnd" || cls == "Progman" || cls == "WorkerW" || cls == "Shell_SecondaryTrayWnd") return true;
         int pid; GetWindowThreadProcessId(h, out pid);
-        if (pid == ignorePid) return true;
-        string exe = ExePath(pid);
+        string exe;
+        if (pid == ignorePid) {
+          // Fenêtres d'Island : seulement « Fichiers Island », rangées avec l'Explorateur dans le dock
+          if (!t.ToString().StartsWith("Fichiers Island")) return true;
+          exe = System.IO.Path.Combine(Environment.GetEnvironmentVariable("WINDIR") ?? @"C:\Windows", "explorer.exe");
+        } else exe = ExePath(pid);
         if (exe.EndsWith("ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase)) {
           int real = RealPid(h, pid);
           if (real != pid) { pid = real; exe = ExePath(real); }

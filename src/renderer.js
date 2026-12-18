@@ -1056,6 +1056,18 @@ api.onActivity((ev) => {
     return;
   }
 
+  // Copies de Fichiers Island
+  if (ev.source === 'fxcopy') {
+    if (!S['activity.downloads']) return;
+    if (ev.state === 'run') {
+      if (ev.total > 5e6 || ev.kind !== 'copy' && ev.kind !== 'move') showActivity('📁', `${ev.label}${ev.name ? ' · ' + ev.name : ''}`, ev.total > 1 ? `${ev.pct} %${ev.speed > 1e5 ? ' · ' + fmtSize(ev.speed) + '/s' : ''}` : '…');
+    } else {
+      hideActivity();
+      if (ev.total > 5e6 || ev.kind === 'zip' || ev.kind === 'unzip') showAlert(ev.state === 'done' ? '✅' : '⚠️', ev.state === 'done' ? `${ev.label} terminée` : `${ev.label} : problème`, null, 'water', { duration: 2500, sound: false, small: true });
+    }
+    return;
+  }
+
   if (ev.source === 'download') {
     if (ev.type === 'progress' && S['activity.downloads']) {
       const more = ev.count > 1 ? ` · +${ev.count - 1}` : '';

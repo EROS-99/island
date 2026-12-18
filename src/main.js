@@ -15,6 +15,7 @@ const dock = require('./dock');
 const cursors = require('./cursors');
 const clips = require('./clipboard');
 const lock = require('./lock');
+const files = require('./files');
 
 // Zone transparente qui contient la pilule (taille max ouverte + marge pour l'ombre)
 const WIN_W = 480;
@@ -173,6 +174,7 @@ function cleanup() {
   try { for (const w of [media, notifs, downloads, devices, keys]) if (w) w.stop(); } catch { }
   try { dock.stop(); } catch { }   // remet la barre Windows comme avant
   try { clips.stop(); } catch { }
+  try { files.stop(); } catch { }
 }
 
 function setupUpdates() {
@@ -343,8 +345,8 @@ const BROWSERS = /^(brave|chrome|chromium|msedge|firefox|opera|opera_gx|vivaldi|
 let onPillSince = 0;
 let passSig = '';
 // Mode « navigateur » : dans un navigateur web, la pilule devient transparente au survol
-// (clic rapide = sur les onglets derrière) et ne s'ouvre qu'après 1,5 s. Ailleurs : normale.
-const DWELL_WEB = 1500;
+// (clic rapide = sur les onglets derrière) et ne s'ouvre qu'après 3,5 s. Ailleurs : normale.
+const DWELL_WEB = 3500;
 
 function setCapture(on) {
   if (on === capturing || !win) return;
@@ -564,7 +566,7 @@ ipcMain.handle('shelf:add', (_e, paths) => shelf.add(Array.isArray(paths) ? path
 ipcMain.handle('shelf:remove', (_e, p) => shelf.remove(p));
 ipcMain.handle('shelf:clear', () => shelf.clear());
 ipcMain.on('shelf:open', (_e, p) => shelf.open(p));
-ipcMain.on('shelf:reveal', (_e, p) => shelf.reveal(p));
+ipcMain.on('shelf:reveal', (_e, p) => { if (!shelf.has(p)) return; if (!files.openFolder(p)) shelf.reveal(p); });
 ipcMain.on('shelf:drag', (event, p) => {
   if (!shelf.has(p) || !fs.existsSync(p)) return;
   const icon = shelf.iconFor(p) || nativeImage.createFromPath(path.join(__dirname, '..', 'assets', 'icon32.png'));
@@ -579,6 +581,13 @@ ipcMain.handle('lyrics:get', (_e, info) => getLyrics(info));
 // sans fenêtre d'erreur et sans arrêter Island
 process.on('uncaughtException', (e) => { try { log('[erreur]', e && e.stack ? e.stack : String(e)); } catch { } });
 process.on('unhandledRejection', (e) => { try { log('[erreur]', e && e.stack ? e.stack : String(e)); } catch { } });
+
+// « Island.exe --open-folder "C:\\…" » : ouvrir ce dossier dans Fichiers Island
+function folderArg(argv) {
+  const i = (argv || []).indexOf('--open-folder');
+  return i >= 0 && argv[i + 1] ? argv[i + 1] : null;
+}
+ipcMain.on('files:open', (_e, p) => files.reveal(p || null));
 
 // Une seule instance à la fois
 if (!app.requestSingleInstanceLock()) {
@@ -663,6 +672,14 @@ if (!app.requestSingleInstanceLock()) {
       canShow: () => !hiddenForFullscreen && !(mediaPlaying && fgBrowser),
       mediaCmd: (cmd) => media && media.send(cmd)
     });
+    // Fichiers Island (explorateur)
+    files.init({ settings, log, broadcast });
+    files.onShelf = async (paths) => broadcast('shelf:changed', await shelf.add(paths));
+    files.openSettings = (s) => openSettings(s);
+    dock.setFolderHandler((p) => files.openFolder(p));
+    // Lancé par un double-clic sur un dossier (option « tous les dossiers »)
+    const argFolder = folderArg(process.argv);
+    if (argFolder) setTimeout(() => files.reveal(argFolder), 500);
     dock.setLockHandler(() => { if (!settings.get('lock.enabled')) return false; lock.show('bouton Verrouiller'); return true; });
     cursors.init(settings, log);
     dock.setCommands(
@@ -674,7 +691,10 @@ if (!app.requestSingleInstanceLock()) {
     screen.on('display-metrics-changed', placeWindow);
 
     // 2e lancement d'Island (raccourci du menu Démarrer…) : on ouvre les paramètres
-    app.on('second-instance', () => openSettings());
+    app.on('second-instance', (_e, argv) => {
+      const f = folderArg(argv);
+      if (f) files.reveal(f); else openSettings();
+    });
   });
 
   app.on('before-quit', cleanup);

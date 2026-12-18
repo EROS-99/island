@@ -20,6 +20,7 @@ const ICON = {
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/>',
   bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
   dock: '<rect x="2" y="15" width="20" height="6" rx="3"/><path d="M6 11V7M10 11V4M14 11V6M18 11V8"/>',
+  files: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   cursor: '<path d="M5 3v16l4.5-4 3 6.5 2.6-1.2-3-6.3H18z"/>',
   brush: '<path d="M18.4 2.6a2 2 0 0 1 2.9 2.9L11 15.8 8.2 13z"/><path d="M7 14.5c-2 0-3.5 1.6-3.5 3.5 0 1.2-.8 2-2 2 1 1 2.4 1.5 3.8 1.5A4.2 4.2 0 0 0 9.5 17z"/>'
@@ -32,7 +33,7 @@ const SECTIONS = [
       { type: 'toggle', key: 'island.enabled', label: 'Afficher la pilule',
         desc: 'Désactivée, Island reste ouvert près de l\'horloge (paramètres, mises à jour)' },
       { type: 'segment', key: 'island.passThrough', label: 'Cliquer derrière la pilule', col: true,
-        desc: 'Navigateur : dans Brave, Chrome, Edge…, la pilule devient transparente au survol (clic rapide = sur tes onglets) et s\'ouvre après 1,5 s. Ailleurs, elle marche normalement. Alt maintenu : toujours traversable.',
+        desc: 'Navigateur : dans Brave, Chrome, Edge…, la pilule devient transparente au survol (clic rapide = sur tes onglets) et s\'ouvre après 3,5 s. Ailleurs, elle marche normalement. Alt maintenu : toujours traversable.',
         options: [['dwell', 'Navigateur'], ['alt', 'Seulement avec Alt'], ['always', 'Toujours laisser passer'], ['off', 'Jamais']] }
     ] },
     { title: 'Démarrage', rows: [
@@ -121,6 +122,23 @@ const SECTIONS = [
       { type: 'action', label: 'Reprendre les applis de Windows', desc: 'Remplace le dock par les applis épinglées à la barre Windows', text: 'Réimporter',
         run: () => { api.dockReimport(); toast('Applis réimportées'); } }
     ], when: (S) => S['dock.enabled'] }
+  ] },
+
+  { id: 'files', label: 'Fichiers', icon: 'files', color: '#0a84ff', groups: [
+    { rows: [{ type: 'openFiles' }] },
+    { title: 'Remplacer l\'Explorateur', rows: [
+      { type: 'toggle', key: 'files.winE', label: 'Windows + E ouvre Fichiers Island' },
+      { type: 'toggle', key: 'files.fromIsland', label: 'Dossiers ouverts depuis Island', desc: 'Dock, menu Démarrer, étagère, « afficher dans le dossier »' },
+      { type: 'toggle', key: 'files.default', label: 'Dossiers ouverts par toutes les applis',
+        desc: 'Double-clic sur un dossier du bureau, raccourcis… Désactive ce réglage avant de désinstaller Island. Le bureau et les fenêtres « Enregistrer sous » restent ceux de Windows.' },
+      { type: 'toggle', key: 'files.dialogHelper', label: 'Aide « Ouvrir / Enregistrer sous »', desc: 'Une petite liste « Aller vers… » apparaît à côté : dossiers ouverts dans Fichiers Island, récents, épinglés' }
+    ] },
+    { title: 'Affichage', rows: [
+      { type: 'segment', key: 'files.theme', label: 'Thème', options: [['auto', 'Comme Windows'], ['dark', 'Sombre'], ['light', 'Clair']] },
+      { type: 'segment', key: 'files.startAt', label: 'S\'ouvre sur', options: [['pc', 'Ce PC'], ['home', 'Accueil']] },
+      { type: 'toggle', key: 'files.hidden', label: 'Afficher les fichiers cachés' },
+      { type: 'toggle', key: 'files.ext', label: 'Afficher les extensions', desc: '.pdf, .docx, .jpg…' }
+    ] }
   ] },
 
   { id: 'lock', label: 'Écran de verrouillage', icon: 'lock', color: '#0a84ff', groups: [
@@ -689,6 +707,15 @@ const builders = {
     inp.addEventListener('change', save);
     inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') inp.blur(); });
     row.appendChild(inp);
+    return row;
+  },
+
+  openFiles() {
+    const row = el('div', 'row');
+    row.appendChild(labelBox('Fichiers Island', 'Ton explorateur de fichiers : onglets, double panneau, aperçu rapide (Espace), étiquettes, ZIP, téléphone…'));
+    const b = el('button', 'btn', 'Ouvrir');
+    b.addEventListener('click', () => api.openFiles());
+    row.appendChild(b);
     return row;
   },
 
