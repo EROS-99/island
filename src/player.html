@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: file:; media-src file:; style-src 'self' 'unsafe-inline'">
+  <link rel="stylesheet" href="player.css">
+  <title>Lecteur Island</title>
+</head>
+<body>
+  <div id="bg" class="bg"></div>
+  <div class="shade"></div>
+
+  <header class="tb">
+    <span class="tb-title"><svg viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>Lecteur Island</span>
+    <button data-w="min" title="Réduire"><svg viewBox="0 0 12 12"><path d="M1 6h10"/></svg></button>
+    <button data-w="close" class="close" title="Fermer (la musique s'arrête)"><svg viewBox="0 0 12 12"><path d="M1.5 1.5l9 9M10.5 1.5l-9 9"/></svg></button>
+  </header>
+
+  <main class="main">
+    <section class="now">
+      <div class="cover" id="cover-box">
+        <img id="cover" alt="">
+        <div class="cover-empty"><svg viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg></div>
+      </div>
+      <div class="info">
+        <b id="title">—</b>
+        <span id="sub"></span>
+      </div>
+      <div class="seek">
+        <span id="cur">0:00</span>
+        <input id="pos" type="range" min="0" max="100" step="0.1" value="0">
+        <span id="dur">0:00</span>
+      </div>
+      <div class="ctl">
+        <button id="b-shuffle" class="sm" title="Lecture aléatoire"><svg viewBox="0 0 24 24"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg></button>
+        <button id="b-prev" title="Précédent (Ctrl+←)"><svg viewBox="0 0 24 24" class="fill"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
+        <button id="b-play" class="play" title="Lecture / pause (Espace)"><svg viewBox="0 0 24 24" class="fill" id="i-play"><path d="M8 5v14l11-7z"/></svg></button>
+        <button id="b-next" title="Suivant (Ctrl+→)"><svg viewBox="0 0 24 24" class="fill"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
+        <button id="b-repeat" class="sm" title="Répéter"><svg viewBox="0 0 24 24"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></svg><i id="rep-one">1</i></button>
+      </div>
+      <div class="vol">
+        <button id="b-mute" title="Couper le son (M)"><svg viewBox="0 0 24 24" id="i-vol"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg></button>
+        <input id="vol" type="range" min="0" max="1" step="0.01" value="1">
+      </div>
+      <div id="err" class="err" hidden><span id="err-text"></span><button id="err-open">Ouvrir avec Windows</button></div>
+    </section>
+
+    <section class="queue">
+      <h6><span id="q-title">File d'attente</span><button id="q-clear" title="Vider la liste (sauf le morceau en cours)">Vider</button></h6>
+      <ol id="queue"></ol>
+      <p class="q-hint">Glisse des musiques ici pour les ajouter</p>
+    </section>
+  </main>
+
+  <audio id="audio" preload="auto"></audio>
+  <script src="player.js"></script>
+</body>
+</html>

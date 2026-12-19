@@ -302,8 +302,10 @@ namespace IslandDock {
         string exe;
         if (pid == ignorePid) {
           // Fenêtres d'Island : seulement « Fichiers Island », rangées avec l'Explorateur dans le dock
-          if (!t.ToString().StartsWith("Fichiers Island")) return true;
-          exe = System.IO.Path.Combine(Environment.GetEnvironmentVariable("WINDIR") ?? @"C:\Windows", "explorer.exe");
+          string tt = t.ToString();
+          if (tt.EndsWith("Lecteur Island")) exe = ExePath(pid);   // lecteur de musique : sous l'icône d'Island
+          else if (!tt.StartsWith("Fichiers Island")) return true;
+          else exe = System.IO.Path.Combine(Environment.GetEnvironmentVariable("WINDIR") ?? @"C:\Windows", "explorer.exe");
         } else exe = ExePath(pid);
         if (exe.EndsWith("ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase)) {
           int real = RealPid(h, pid);

@@ -164,7 +164,7 @@ async function list(dir, showHidden) {
 
 // ---------- Icônes et miniatures ----------
 const iconCache = new Map();
-const MEDIA = /\.(jpe?g|png|gif|webp|bmp|heic|heif|avif|tiff?|ico|svg|mp4|mkv|avi|mov|wmv|webm|m4v|3gp|pdf|psd|ai|docx?|xlsx?|pptx?)$/i;
+const MEDIA = /\.(jpe?g|png|gif|webp|bmp|heic|heif|avif|tiff?|ico|svg|mp4|mkv|avi|mov|wmv|webm|m4v|3gp|pdf|psd|ai|docx?|xlsx?|pptx?|mp3|m4a|flac|wav|ogg|opus|aac|wma|alac|aiff?)$/i;
 const PER_FILE = /\.(exe|lnk|ico|url|appref-ms|msc|cpl|scr)$/i;
 async function icon(p, size, dir) {
   const ext = dir ? '<dir>' : (path.extname(p).toLowerCase() || '<none>');
@@ -184,6 +184,62 @@ async function icon(p, size, dir) {
   if (iconCache.size > 1500) iconCache.delete(iconCache.keys().next().value);
   iconCache.set(key, url);
   return url;
+}
+
+// ---------- Infos d'une musique (étiquettes ID3 des MP3 ; pochette de Windows sinon) ----------
+const syncsafe = (b, o) => ((b[o] & 0x7f) << 21) | ((b[o + 1] & 0x7f) << 14) | ((b[o + 2] & 0x7f) << 7) | (b[o + 3] & 0x7f);
+function id3Text(d) {
+  if (!d.length) return '';
+  const enc = d[0], b = d.subarray(1);
+  let s = '';
+  if (enc === 0) s = b.toString('latin1');
+  else if (enc === 3) s = b.toString('utf8');
+  else if (enc === 1) { s = b[0] === 0xfe && b[1] === 0xff ? Buffer.from(b.subarray(2)).swap16().toString('utf16le') : b.subarray(b[0] === 0xff ? 2 : 0).toString('utf16le'); }
+  else if (enc === 2) { const c = Buffer.from(b.subarray(0, b.length - (b.length % 2))); s = c.swap16().toString('utf16le'); }
+  return s.replace(/\u0000+$/g, '').split('\u0000')[0].trim();
+}
+async function audioMeta(file) {
+  const meta = { title: '', artist: '', album: '', year: '', cover: '' };
+  try {
+    const fd = await fsp.open(file, 'r');
+    try {
+      const h = Buffer.alloc(10);
+      await fd.read(h, 0, 10, 0);
+      if (h.toString('latin1', 0, 3) === 'ID3' && h[3] >= 3) {
+        const ver = h[3], size = syncsafe(h, 6);
+        const buf = Buffer.alloc(Math.min(size, 12e6));
+        await fd.read(buf, 0, buf.length, 10);
+        let pos = 0;
+        if (h[5] & 0x40) pos += ver === 4 ? syncsafe(buf, 0) : buf.readUInt32BE(0) + 4;
+        while (pos + 10 <= buf.length) {
+          const id = buf.toString('latin1', pos, pos + 4);
+          if (!/^[A-Z0-9]{4}$/.test(id)) break;
+          const fs2 = ver === 4 ? syncsafe(buf, pos + 4) : buf.readUInt32BE(pos + 4);
+          const d = buf.subarray(pos + 10, Math.min(buf.length, pos + 10 + fs2));
+          pos += 10 + fs2;
+          if (id === 'TIT2') meta.title = id3Text(d);
+          else if (id === 'TPE1') meta.artist = id3Text(d);
+          else if (id === 'TALB') meta.album = id3Text(d);
+          else if ((id === 'TYER' || id === 'TDRC') && !meta.year) meta.year = id3Text(d).slice(0, 4);
+          else if (id === 'APIC' && !meta.cover) {
+            const enc = d[0];
+            let i = d.indexOf(0, 1);
+            const mime = d.toString('latin1', 1, i) || 'image/jpeg';
+            i += 2;   // fin du type MIME + type d'image
+            if (enc === 1 || enc === 2) { while (i + 1 < d.length && !(d[i] === 0 && d[i + 1] === 0)) i += 2; i += 2; }
+            else { while (i < d.length && d[i] !== 0) i++; i += 1; }
+            const img = d.subarray(i);
+            if (img.length > 100) meta.cover = `data:${/png/i.test(mime) || img[0] === 0x89 ? 'image/png' : 'image/jpeg'};base64,${img.toString('base64')}`;
+          }
+        }
+      }
+    } finally { await fd.close(); }
+  } catch { }
+  // Pas de pochette dans le fichier : celle que Windows trouve (M4A, FLAC, folder.jpg…)
+  if (!meta.cover && isWin) {
+    try { const img = await nativeImage.createThumbnailFromPath(file, { width: 512, height: 512 }); if (!img.isEmpty()) meta.cover = img.toDataURL(); } catch { }
+  }
+  return meta;
 }
 
 // ---------- Noms libres : « nom (2).ext », « nom - Copie.ext » ----------
@@ -476,6 +532,36 @@ function reveal(p) {
   return open(p);
 }
 
+// ---------- Lecteur Island (fenêtre de musique à part) ----------
+let playerWin = null, playerQueued = null;
+function openPlayer(list, index, add) {
+  if (playerWin && !playerWin.isDestroyed()) {
+    playerWin.webContents.send('fx:player', { list, index, add });
+    if (playerWin.isMinimized()) playerWin.restore();
+    playerWin.show();
+    if (!add) playerWin.focus();
+    return;
+  }
+  const wa = screen.getPrimaryDisplay().workArea;
+  playerWin = new BrowserWindow({
+    width: 760, height: 520, minWidth: 360, minHeight: 480, frame: false, show: false, title: 'Lecteur Island',
+    backgroundColor: '#14121c', x: wa.x + wa.width - 800, y: wa.y + Math.round((wa.height - 520) / 2),
+    icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' }
+  });
+  playerQueued = { list, index, add: false };
+  playerWin.loadFile(path.join(__dirname, 'player.html'));
+  playerWin.webContents.once('did-finish-load', () => {
+    if (playerQueued) playerWin.webContents.send('fx:player', playerQueued);
+    playerQueued = null;
+    playerWin.show(); playerWin.focus();
+  });
+  playerWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  playerWin.webContents.on('will-navigate', (e) => e.preventDefault());
+  playerWin.on('closed', () => { playerWin = null; });
+  log('[lecteur] ouvert ·', list.length, 'morceau(x)');
+}
+
 // ---------- Dossiers de toutes les applis (registre, option) ----------
 const REG_KEYS = ['HKCU\\Software\\Classes\\Directory\\shell', 'HKCU\\Software\\Classes\\Drive\\shell'];
 async function setDefault(on) {
@@ -628,6 +714,13 @@ function handlers() {
         case 'search': search(win, a.id, a.root, a.q || '', a.filters); return true;
         case 'analyze': analyze(win, a.id, a.root); return true;
         case 'watch': watch(win, a.key, a.dir); if (win && a.dir && /^([a-z]:\\|\\\\)/i.test(a.dir)) { win.fxCurrent = a.dir; pushRecent(a.dir); } return true;
+        case 'audioMeta': return await audioMeta(a.path);
+        case 'player': openPlayer((a.list || []).filter((p) => typeof p === 'string'), a.index || 0, !!a.add); return true;
+        case 'playerWin': {
+          if (!playerWin || playerWin.isDestroyed()) return false;
+          if (a.do === 'min') playerWin.minimize(); else if (a.do === 'close') playerWin.close();
+          return true;
+        }
         case 'readText': {
           const fd = await fsp.open(a.path, 'r');
           try { const buf = Buffer.alloc(Math.min(a.max || 200000, (await fd.stat()).size)); await fd.read(buf, 0, buf.length, 0); return buf.toString('utf8'); } finally { await fd.close(); }

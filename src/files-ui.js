@@ -573,13 +573,18 @@ async function openItem(p, it, newTabToo) {
   }
   if (isMtp(it.path)) { toast('Copie le fichier sur le PC pour l\'ouvrir (glisse-le ou Copier / Coller).'); return; }
   if (ARCH.test(it.name) && isReal(it.path)) { askExtract(it); return; }
-  if (AUD.test(it.name) && isReal(it.path)) {
-    const sel = selItems(p).filter((x) => AUD.test(x.name));
-    if (!(sel.length > 1 && p.sel.has(it.path))) { p.sel = new Set([it.path]); p.anchor = it.path; paintSel(p); }
-    quickLook(p, it); return;
-  }
+  if (AUD.test(it.name) && isReal(it.path)) { playMusic(p, it); return; }
   const r = await fx('open', { path: it.path });
   if (r && !r.ok) toast(`Impossible d'ouvrir : ${r.error}`, { err: true });
+}
+
+// ---------- Musique : Lecteur Island ----------
+// Plusieurs musiques sélectionnées = cette liste ; sinon toutes les musiques du dossier, à partir de celle-ci
+function playMusic(p, it) {
+  const sel = selItems(p).filter((x) => AUD.test(x.name) && isReal(x.path));
+  const list = sel.length > 1 && sel.some((x) => x.path === it.path) ? sel : (p.shown || []).filter((x) => AUD.test(x.name) && isReal(x.path));
+  const index = Math.max(0, list.findIndex((x) => x.path === it.path));
+  fx('player', { list: list.map((x) => x.path), index });
 }
 
 // ---------- Archives (ZIP, RAR, 7z…) ----------
@@ -1023,11 +1028,15 @@ async function showQl() {
   else if (IMG.test(it.name)) body.innerHTML = `<img src="${esc(u)}">`;
   else if (VID.test(it.name)) body.innerHTML = `<video src="${esc(u)}" controls autoplay></video>`;
   else if (AUD.test(it.name)) {
-    body.innerHTML = `<div class="card"><div class="cover">${svg('music')}</div><b></b><audio src="${esc(u)}" controls autoplay></audio></div>`;
+    body.innerHTML = `<div class="card"><div class="cover"><img alt="">${svg('music')}</div><b></b><small class="artist"></small><button class="btn pri" id="ql-play">▶  Lire dans le Lecteur Island</button></div>`;
     body.querySelector('b').textContent = it.name.replace(/\.[^.]+$/, '');
-    const au = body.querySelector('audio');
-    au.addEventListener('ended', qlNextAudio);   // enchaîner la musique suivante
-    au.addEventListener('error', () => { body.querySelector('b').textContent = 'Ce format ne peut pas être lu ici — clique « Ouvrir avec… »'; });
+    body.querySelector('#ql-play').onclick = () => { closeQl(); playMusic(qlPane, it); };
+    fx('audioMeta', { path: it.path }).then((m) => {
+      if (!m || qlList[qlIndex] !== it) return;
+      if (m.title) body.querySelector('b').textContent = m.title;
+      body.querySelector('.artist').textContent = [m.artist, m.album].filter(Boolean).join(' · ');
+      if (m.cover) { const im = body.querySelector('.cover img'); im.src = m.cover; im.style.display = 'block'; }
+    });
   }
   else if (/\.pdf$/i.test(it.name)) body.innerHTML = `<iframe src="${esc(u)}"></iframe>`;
   else if (TXT.test(it.name) || it.size < 2000 && !/\.(exe|dll|bin|dat)$/i.test(it.name)) {
@@ -1049,13 +1058,11 @@ function onMedia(el, e) {
   // une vidéo garde sa barre de contrôle cliquable
   return e.clientX >= x && e.clientX <= x + dw && e.clientY >= y && e.clientY <= y + dh;
 }
-$('ql').addEventListener('click', (e) => {
-  const t = e.target;
-  if (t.closest('.ql-bar') || t.closest('.ql-nav') || t.closest('.card > *') || t.closest('pre') || t.closest('iframe')) return;
-  if ((t.tagName === 'IMG' || t.tagName === 'VIDEO') && onMedia(t, e)) return;
-  closeQl();
-});
-function closeQl() { const ql = $('ql'); for (const m of ql.querySelectorAll('audio, video')) { try { m.pause(); } catch { } } ql.hidden = true; ql.innerHTML = ''; }
+function closeQl() {
+  const ql = $('ql');
+  for (const m of ql.querySelectorAll('audio, video')) { try { m.pause(); m.removeAttribute('src'); m.load(); } catch { } }
+  ql.hidden = true; ql.innerHTML = '';
+}
 
 // ---------- Panneau d'aperçu (à droite) ----------
 let infoTok = 0;
@@ -1387,7 +1394,7 @@ window.addEventListener('keydown', (e) => {
     case 'Enter': {
       handled();
       const sel = selItems(p);
-      if (sel.length > 1 && sel.every((s) => AUD.test(s.name))) { quickLook(p); return; }
+      if (sel.length > 1 && sel.every((s) => AUD.test(s.name))) { playMusic(p, sel[0]); return; }
       sel.forEach((s) => openItem(p, s)); return;
     }
     case ' ': handled(); quickLook(p); return;
