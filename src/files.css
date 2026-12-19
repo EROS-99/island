@@ -248,8 +248,13 @@ body.light .btn.pri { color: #fff; }
 .ql-bar { display: flex; align-items: center; gap: 10px; color: #fff; margin-bottom: 12px; }
 .ql-bar b { flex: 1; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ql-bar small { opacity: .7; }
-.ql-body { flex: 1; min-height: 0; display: grid; place-items: center; border-radius: 12px; overflow: hidden; }
-.ql-body img, .ql-body video { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
+.ql-body { flex: 1; min-height: 0; display: grid; place-items: center; border-radius: 12px; overflow: hidden; position: relative; }
+/* l'image / la vidéo remplit la zone sans jamais déborder : toujours entière, jamais coupée */
+.ql-body > img, .ql-body > video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.ql-body .card { position: relative; z-index: 1; }
+.ql-body .card .cover { width: 220px; height: 220px; border-radius: 14px; display: grid; place-items: center; background: linear-gradient(145deg, #3a2f5a, #1d2b4a); box-shadow: 0 16px 50px rgba(0,0,0,.45); }
+.ql-body .card .cover svg { width: 90px; height: 90px; stroke: #fff; opacity: .9; stroke-width: 1.3; }
+.ql-body .card b { color: #fff; font-size: 15px; max-width: 70vw; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ql-body iframe, .ql-body embed { width: 100%; height: 100%; border: none; border-radius: 8px; background: #fff; }
 .ql-body pre { width: 100%; height: 100%; overflow: auto; padding: 16px 20px; margin: 0; background: #1e1e1e; color: #d4d4d4; font: 12.5px/1.55 Consolas, "Cascadia Code", monospace; border-radius: 8px; user-select: text; white-space: pre-wrap; word-break: break-word; }
 .ql-body .card { color: #fff; display: flex; flex-direction: column; align-items: center; gap: 10px; }

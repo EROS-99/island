@@ -573,6 +573,11 @@ async function openItem(p, it, newTabToo) {
   }
   if (isMtp(it.path)) { toast('Copie le fichier sur le PC pour l\'ouvrir (glisse-le ou Copier / Coller).'); return; }
   if (ARCH.test(it.name) && isReal(it.path)) { askExtract(it); return; }
+  if (AUD.test(it.name) && isReal(it.path)) {
+    const sel = selItems(p).filter((x) => AUD.test(x.name));
+    if (!(sel.length > 1 && p.sel.has(it.path))) { p.sel = new Set([it.path]); p.anchor = it.path; paintSel(p); }
+    quickLook(p, it); return;
+  }
   const r = await fx('open', { path: it.path });
   if (r && !r.ok) toast(`Impossible d'ouvrir : ${r.error}`, { err: true });
 }
@@ -975,34 +980,55 @@ api.onFx('fx:analyze', (d) => {
 });
 
 // ---------- Aperçu rapide (barre Espace) ----------
-let qlIndex = -1, qlPane = null;
-function quickLook(p = pane()) {
+// qlList : les éléments qu'on parcourt — la sélection si plusieurs fichiers sont sélectionnés
+// (ex. plusieurs musiques = liste de lecture), sinon tout le dossier
+let qlIndex = -1, qlPane = null, qlList = [], qlSelMode = false;
+function quickLook(p = pane(), start = null) {
   const shown = p.shown || [];
-  const it = selItems(p)[0];
-  if (!it) return;
-  qlPane = p; qlIndex = shown.indexOf(it);
+  const sel = selItems(p);
+  if (!sel.length) return;
+  qlPane = p;
+  qlSelMode = sel.length > 1;
+  qlList = qlSelMode ? sel : shown;
+  qlIndex = Math.max(0, qlList.indexOf(start && qlList.includes(start) ? start : (qlSelMode ? sel[0] : sel[0])));
   showQl();
 }
+const qlStep = (d) => { qlIndex = Math.max(0, Math.min(qlList.length - 1, qlIndex + d)); showQl(); };
+// Morceau suivant (audio seulement) à la fin d'une musique
+function qlNextAudio() {
+  for (let j = qlIndex + 1; j < qlList.length; j++) if (AUD.test(qlList[j].name)) { qlIndex = j; showQl(); return; }
+}
 async function showQl() {
-  const it = (qlPane.shown || [])[qlIndex];
+  const it = qlList[qlIndex];
   if (!it) return closeQl();
-  qlPane.sel = new Set([it.path]); qlPane.anchor = it.path; paintSel(qlPane);
+  if (!qlSelMode) { qlPane.sel = new Set([it.path]); qlPane.anchor = it.path; paintSel(qlPane); }
   const ql = $('ql');
   ql.hidden = false;
-  ql.innerHTML = `<div class="ql-bar"><b></b><small></small><button class="btn" id="ql-open">Ouvrir</button><button class="btn" id="ql-x">Fermer</button></div><div class="ql-body"></div>
+  ql.innerHTML = `<div class="ql-bar"><b></b><small></small><button class="btn" id="ql-open">Ouvrir</button><button class="btn" id="ql-with">Ouvrir avec…</button><button class="btn" id="ql-x">Fermer</button></div><div class="ql-body"></div>
     <button class="ql-nav ql-prev">‹</button><button class="ql-nav ql-next">›</button>`;
   ql.querySelector('b').textContent = it.name;
-  ql.querySelector('small').textContent = it.dir ? 'Dossier' : `${typeName(it)} · ${fmtSize(it.size)} · ${fmtDate(it.mtime)}`;
+  const count = qlList.length > 1 && (qlSelMode || AUD.test(it.name)) ? `${qlIndex + 1} / ${qlList.length} · ` : '';
+  ql.querySelector('small').textContent = count + (it.dir ? 'Dossier' : `${typeName(it)} · ${fmtSize(it.size)} · ${fmtDate(it.mtime)}`);
   ql.querySelector('#ql-x').onclick = closeQl;
-  ql.querySelector('#ql-open').onclick = () => { closeQl(); openItem(qlPane, it); };
-  ql.querySelector('.ql-prev').onclick = () => { qlIndex = Math.max(0, qlIndex - 1); showQl(); };
-  ql.querySelector('.ql-next').onclick = () => { qlIndex = Math.min(qlPane.shown.length - 1, qlIndex + 1); showQl(); };
+  ql.querySelector('#ql-open').onclick = () => { closeQl(); if (AUD.test(it.name) || ARCH.test(it.name)) fx('open', { path: it.path }); else openItem(qlPane, it); };
+  ql.querySelector('#ql-with').hidden = it.dir || !!it.kind || !isReal(it.path);
+  ql.querySelector('#ql-with').onclick = () => { closeQl(); fx('openWith', { path: it.path }); };
+  ql.querySelector('.ql-prev').onclick = () => qlStep(-1);
+  ql.querySelector('.ql-next').onclick = () => qlStep(1);
+  ql.querySelector('.ql-prev').hidden = qlIndex <= 0;
+  ql.querySelector('.ql-next').hidden = qlIndex >= qlList.length - 1;
   const body = ql.querySelector('.ql-body');
   const u = fileUrl(it.path);
   if (it.dir || it.kind || isMtp(it.path)) body.innerHTML = `<div class="card">${iconHtml(it, 140)}<span>${esc(it.name)}</span></div>`;
   else if (IMG.test(it.name)) body.innerHTML = `<img src="${esc(u)}">`;
   else if (VID.test(it.name)) body.innerHTML = `<video src="${esc(u)}" controls autoplay></video>`;
-  else if (AUD.test(it.name)) body.innerHTML = `<div class="card"><img class="ld" data-p="${esc(it.path)}" data-s="256" data-d="0"><audio src="${esc(u)}" controls autoplay></audio></div>`;
+  else if (AUD.test(it.name)) {
+    body.innerHTML = `<div class="card"><div class="cover">${svg('music')}</div><b></b><audio src="${esc(u)}" controls autoplay></audio></div>`;
+    body.querySelector('b').textContent = it.name.replace(/\.[^.]+$/, '');
+    const au = body.querySelector('audio');
+    au.addEventListener('ended', qlNextAudio);   // enchaîner la musique suivante
+    au.addEventListener('error', () => { body.querySelector('b').textContent = 'Ce format ne peut pas être lu ici — clique « Ouvrir avec… »'; });
+  }
   else if (/\.pdf$/i.test(it.name)) body.innerHTML = `<iframe src="${esc(u)}"></iframe>`;
   else if (TXT.test(it.name) || it.size < 2000 && !/\.(exe|dll|bin|dat)$/i.test(it.name)) {
     const pre = document.createElement('pre');
@@ -1013,7 +1039,23 @@ async function showQl() {
   } else body.innerHTML = `<div class="card"><img class="ld" data-p="${esc(it.path)}" data-s="256" data-d="0"><span>Pas d'aperçu pour ce type de fichier</span></div>`;
   observeIcons(body);
 }
-function closeQl() { const ql = $('ql'); ql.hidden = true; ql.innerHTML = ''; }
+// Le clic tombe-t-il sur l'image / la vidéo elle-même, ou dans les bandes vides autour ?
+function onMedia(el, e) {
+  const r = el.getBoundingClientRect();
+  const w = el.naturalWidth || el.videoWidth, h = el.naturalHeight || el.videoHeight;
+  if (!w || !h) return true;
+  const k = Math.min(r.width / w, r.height / h), dw = w * k, dh = h * k;
+  const x = r.left + (r.width - dw) / 2, y = r.top + (r.height - dh) / 2;
+  // une vidéo garde sa barre de contrôle cliquable
+  return e.clientX >= x && e.clientX <= x + dw && e.clientY >= y && e.clientY <= y + dh;
+}
+$('ql').addEventListener('click', (e) => {
+  const t = e.target;
+  if (t.closest('.ql-bar') || t.closest('.ql-nav') || t.closest('.card > *') || t.closest('pre') || t.closest('iframe')) return;
+  if ((t.tagName === 'IMG' || t.tagName === 'VIDEO') && onMedia(t, e)) return;
+  closeQl();
+});
+function closeQl() { const ql = $('ql'); for (const m of ql.querySelectorAll('audio, video')) { try { m.pause(); } catch { } } ql.hidden = true; ql.innerHTML = ''; }
 
 // ---------- Panneau d'aperçu (à droite) ----------
 let infoTok = 0;
@@ -1310,9 +1352,9 @@ let typeBuf = '', typeT = null;
 window.addEventListener('keydown', (e) => {
   if (!$('ql').hidden) {
     if (e.key === ' ' || e.key === 'Escape') { e.preventDefault(); closeQl(); }
-    else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); qlIndex = Math.min(qlPane.shown.length - 1, qlIndex + 1); showQl(); }
-    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); qlIndex = Math.max(0, qlIndex - 1); showQl(); }
-    else if (e.key === 'Enter') { e.preventDefault(); const it = qlPane.shown[qlIndex]; closeQl(); openItem(qlPane, it); }
+    else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); qlStep(1); }
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); qlStep(-1); }
+    else if (e.key === 'Enter') { e.preventDefault(); const it = qlList[qlIndex]; closeQl(); if (AUD.test(it.name)) fx('open', { path: it.path }); else openItem(qlPane, it); }
     return;
   }
   if (!$('modal').hidden) { if (e.key === 'Escape') closeModal(); return; }
@@ -1342,7 +1384,12 @@ window.addEventListener('keydown', (e) => {
     case 'F2': handled(); startRename(); return;
     case 'F6': handled(); if (curTab.split) setActive(curTab.panes[1 - curTab.act]); else toggleSplit(); return;
     case 'Delete': handled(); doDelete(e.shiftKey); return;
-    case 'Enter': handled(); selItems(p).forEach((s) => openItem(p, s)); return;
+    case 'Enter': {
+      handled();
+      const sel = selItems(p);
+      if (sel.length > 1 && sel.every((s) => AUD.test(s.name))) { quickLook(p); return; }
+      sel.forEach((s) => openItem(p, s)); return;
+    }
     case ' ': handled(); quickLook(p); return;
     case 'Escape': if (p.search) { stopSearch(p); load(p); } else { p.sel.clear(); paintSel(p); } return;
   }
