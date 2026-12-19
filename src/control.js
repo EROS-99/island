@@ -351,7 +351,7 @@ function renderWifi() {
       if (n.connected) actions = `<div class="act-row"><button class="btn" data-do="disconnect">Se déconnecter</button></div>`;
       else {
         const needPass = n.secure && !n.known;
-        actions = (needPass ? `<input type="password" placeholder="Mot de passe du réseau" data-pass>` : '') +
+        actions = (needPass ? `<div class="pass"><input type="${passDraft.show ? 'text' : 'password'}" placeholder="Mot de passe du réseau" data-pass spellcheck="false" autocomplete="off"><button class="eye" data-eye title="${passDraft.show ? 'Masquer' : 'Afficher'} le mot de passe">${passDraft.show ? EYE_OFF : EYE}</button></div>` : '') +
           (msg ? `<div class="err">${esc(msg)}</div>` : '') +
           `<div class="act-row"><button class="btn primary" data-do="connect" ${busy ? 'disabled' : ''}>${busy ? 'Connexion…' : 'Se connecter'}</button></div>`;
       }
@@ -371,11 +371,32 @@ function renderWifi() {
     const c = it.querySelector('[data-do="connect"]');
     if (c) c.addEventListener('click', go);
     const p = it.querySelector('[data-pass]');
-    if (p) { p.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); }); if (!net.wifiBusy) setTimeout(() => p.focus(), 0); }
+    if (p) {
+      // le mot de passe tapé est gardé si la liste se met à jour pendant la saisie
+      if (passDraft.ssid === ssid) p.value = passDraft.value; else passDraft = { ssid, value: '', show: false };
+      p.addEventListener('input', () => { passDraft.value = p.value; });
+      p.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+      if (!net.wifiBusy) setTimeout(() => { p.focus(); p.setSelectionRange(p.value.length, p.value.length); }, 0);
+      // œil : afficher / masquer le mot de passe
+      const eye = it.querySelector('[data-eye]');
+      eye.addEventListener('mousedown', (e) => e.preventDefault());   // garder le curseur dans le champ
+      eye.addEventListener('click', () => {
+        passDraft.show = !passDraft.show;
+        p.type = passDraft.show ? 'text' : 'password';
+        eye.innerHTML = passDraft.show ? EYE_OFF : EYE;
+        eye.title = (passDraft.show ? 'Masquer' : 'Afficher') + ' le mot de passe';
+        p.focus();
+      });
+    }
     const d = it.querySelector('[data-do="disconnect"]');
     if (d) d.addEventListener('click', () => act({ type: 'wifiDisconnect' }));
   });
 }
+
+// Mot de passe Wi-Fi en cours de saisie (et s'il est affiché en clair)
+let passDraft = { ssid: null, value: '', show: false };
+const EYE = '<svg viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_OFF = '<svg viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 6.1A10 10 0 0 1 12 6c6 0 10 6 10 6a17 17 0 0 1-3.4 3.9M6.6 6.6A17 17 0 0 0 2 12s4 6 10 6a9.7 9.7 0 0 0 4.4-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
 
 function renderBt() {
   const { net, cc } = data;

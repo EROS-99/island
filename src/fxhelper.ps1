@@ -144,6 +144,18 @@ namespace IslandFx {
       while ((h = FindWindowEx(IntPtr.Zero, h, "CabinetWClass", null)) != IntPtr.Zero) l.Add(h.ToInt64());
       return l.ToArray();
     }
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+    // Fenêtre de l'Explorateur au premier plan : « hwnd|titre », sinon vide
+    public static string Fg() {
+      IntPtr h = GetForegroundWindow();
+      if (h == IntPtr.Zero) return "";
+      var c = new StringBuilder(64); GetClassName(h, c, 64);
+      if (c.ToString() != "CabinetWClass") return "";
+      var t = new StringBuilder(512); GetWindowText(h, t, 512);
+      return h.ToInt64() + "|" + t.ToString();
+    }
   }
 
   public static class Props {
@@ -311,10 +323,7 @@ function Do-Cmd($c) {
       'clipset'  { Set-FileClip @($c.paths) ([bool]$c.cut) }
       'clipget'  { $r = Get-FileClip; $res.paths = @($r.paths); $res.cut = $r.cut }
       'props'    { $res.done = [IslandFx.Props]::Show([string]$c.path) }
-      'takeover' {
-        $script:takeOn = [bool]$c.on; $script:cabSeen = @{}
-        foreach ($w in $shell.Windows()) { try { if ([string]$w.FullName -match 'explorer\.exe$') { $h = [long]$w.HWND; $script:cabSeen[$h] = 1 + [int]$script:cabSeen[$h] } } catch { } }
-      }
+      'takeover' { $script:takeOn = [bool]$c.on; $script:cabKey = [IslandFx.Cab]::Fg(); $script:cabWait = @{} }
       'netview'  { $res.list = @(Net-View ([string]$c.server)) }
     }
   } catch { $res.ok = $false; $res.error = $_.Exception.Message }
@@ -337,6 +346,8 @@ $dlgOn = $false
 $takeOn = $false
 $cabSeen = @{}
 $cabWait = @{}
+$cabKey = ''
+$cabErr = ''
 # Chemin d'une fenêtre de l'Explorateur (elle met un instant à connaître son dossier)
 function Cab-Path([long]$h) {
   for ($i = 0; $i -lt 12; $i++) {
@@ -390,61 +401,52 @@ while ($true) {
     } catch { }
   }
 
-  # Nouvelle fenêtre OU nouvel onglet de l'Explorateur (« Afficher dans le dossier » d'un navigateur…) :
-  # on regarde quel dossier et quel fichier sont sélectionnés, on ferme, et Fichiers Island l'ouvre à sa place
+  # Une fenêtre de l'Explorateur passe au premier plan (« Ouvrir l'emplacement » d'un navigateur, Ce PC…) :
+  # on lit son dossier et le fichier sélectionné, on ferme cet onglet, et Fichiers Island s'ouvre à la place
   if ($takeOn) {
     try {
-      $cabs = [IslandFx.Cab]::List()
-      if ($cabs.Count -gt 0) {
-        $groups = @{}
-        foreach ($w in $shell.Windows()) {
-          try {
-            if ([string]$w.FullName -notmatch 'explorer\.exe$') { continue }
-            $h = [long]$w.HWND
-            if (-not $groups.ContainsKey($h)) { $groups[$h] = New-Object System.Collections.ArrayList }
-            [void]$groups[$h].Add($w)
-          } catch { }
-        }
-        foreach ($h in @($groups.Keys)) {
-          $list = $groups[$h]
-          $done = if ($cabSeen.ContainsKey($h)) { [int]$cabSeen[$h] } else { 0 }
-          if ($list.Count -lt $done) { $cabSeen[$h] = $list.Count; continue }   # onglet fermé
-          if ($list.Count -eq $done) { continue }
-          # les onglets nouveaux sont à la fin ; on ne les marque « vus » qu'une fois traités
-          $k = $done
-          $w = $list[$k]
-          $p = ''; $sel = ''
-          try { $p = [string]$w.Document.Folder.Self.Path } catch { }
-          if (-not $p) {
-            # dossier pas encore connu : on réessaie au tour suivant, au plus 6 s
-            if (-not $cabWait.ContainsKey($h)) { $cabWait[$h] = Get-Date; Write-Json @{ type = 'log'; msg = "Explorateur détecté, dossier pas encore connu" } }
-            if (((Get-Date) - $cabWait[$h]).TotalSeconds -lt 6) { continue }
-            Write-Json @{ type = 'log'; msg = "Explorateur : dossier introuvable, laissé tel quel" }
-            $cabWait.Remove($h); $cabSeen[$h] = $k + 1; continue
-          }
-          $cabWait.Remove($h)
-          # le fichier mis en évidence (téléchargement…) arrive un peu après l'ouverture
-          for ($i = 0; $i -lt 8 -and -not $sel; $i++) {
+      $fgInfo = [IslandFx.Cab]::Fg()
+      if (-not $fgInfo) { $cabKey = '' }
+      elseif ($fgInfo -ne $cabKey) {
+        $parts = $fgInfo.Split('|', 2); $h = [long]$parts[0]; $title = $parts[1]
+        if (-not $cabWait.ContainsKey($fgInfo)) { $cabWait[$fgInfo] = Get-Date; Write-Json @{ type = 'log'; msg = "Explorateur au premier plan : $title" } }
+        # l'onglet affiché : celui dont le nom ouvre le titre de la fenêtre
+        $tabs = @(); foreach ($w in $shell.Windows()) { try { if ([long]$w.HWND -eq $h) { $tabs += $w } } catch { } }
+        $w = $null
+        if ($tabs.Count -eq 1) { $w = $tabs[0] }
+        else { foreach ($x in $tabs) { try { $n = [string]$x.LocationName; if ($n -and $title.StartsWith($n)) { $w = $x; break } } catch { } } }
+        if (-not $w -and $tabs.Count -gt 0) { $w = $tabs[$tabs.Count - 1] }
+        $p = ''
+        if ($w) { try { $p = [string]$w.Document.Folder.Self.Path } catch { } }
+        if (-not $p) {
+          # pas encore prêt : on réessaie au tour suivant (au plus 5 s)
+          if (((Get-Date) - $cabWait[$fgInfo]).TotalSeconds -ge 5) { $cabKey = $fgInfo; $cabWait.Remove($fgInfo); Write-Json @{ type = 'log'; msg = "Explorateur : dossier illisible ($($tabs.Count) onglet(s)), laissé tel quel" } }
+        } else {
+          $cabKey = $fgInfo; $cabWait.Remove($fgInfo)
+          $sel = ''
+          for ($i = 0; $i -lt 6 -and -not $sel; $i++) {
             try { $it = $w.Document.SelectedItems(); if ($it.Count -gt 0) { $sel = [string]$it.Item(0).Path } } catch { }
-            if (-not $sel) { Start-Sleep -Milliseconds 120 }
+            if (-not $sel) { Start-Sleep -Milliseconds 100 }
           }
           $target = $null
           if ($p -match '^[A-Za-z]:\\' -or $p -match '^\\\\') { $target = $p }
           elseif ($p -match '20D04FE0-3AEA-1069-A2D8-08002B30309D') { $target = 'island:pc' }
           elseif ($p -match 'F874310E-B6B7-47DC-BC84-B9E6B38F5903|679F85CB-0220-4080-B29B-5540CC05AAB6') { $target = 'island:home' }
           elseif ($p -match 'F02C1A0D-BE21-4350-88B0-7367FC96EF3C') { $target = 'island:network' }
-          if (-not $target) { Write-Json @{ type = 'log'; msg = "Explorateur laissé à Windows : $p" }; $cabSeen[$h] = $k + 1; continue }
-          $closed = $false
-          try { $w.Quit(); $closed = $true } catch { Write-Json @{ type = 'log'; msg = "fermeture impossible : $($_.Exception.Message)" } }
-          # l'onglet fermé disparaît de la liste : le compte reste le même ; sinon on le saute
-          $cabSeen[$h] = if ($closed) { $k } else { $k + 1 }
-          $ev = @{ type = 'explorer'; path = $target }
-          if ($sel -and ($sel -match '^[A-Za-z]:\\' -or $sel -match '^\\\\')) { $ev.select = $sel }
-          Write-Json $ev
+          if (-not $target) { Write-Json @{ type = 'log'; msg = "Explorateur laissé à Windows : $p" } }
+          else {
+            try { $w.Quit() } catch { Write-Json @{ type = 'log'; msg = "fermeture impossible : $($_.Exception.Message)" } }
+            $cabKey = ''
+            $ev = @{ type = 'explorer'; path = $target }
+            if ($sel -and ($sel -match '^[A-Za-z]:\\' -or $sel -match '^\\\\')) { $ev.select = $sel }
+            Write-Json $ev
+          }
         }
       }
-      foreach ($k in @($cabSeen.Keys)) { if ($cabs -notcontains $k) { $cabSeen.Remove($k) } }
-    } catch { }
+    } catch {
+      $em = $_.Exception.Message
+      if ($em -ne $cabErr) { $cabErr = $em; Write-Json @{ type = 'log'; msg = "remplacement de l'Explorateur : $em" } }
+    }
   }
 
   $tick++

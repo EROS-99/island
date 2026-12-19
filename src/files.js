@@ -94,6 +94,47 @@ function applyHelperSettings() {
   helper('takeover', { on: !!settings.get('files.takeover') });
 }
 
+// ---------- Disques et téléphones : réponse immédiate, détails complétés ensuite ----------
+// Les lettres et l'espace libre sont lus tout de suite par Island ; noms, types (clé USB, réseau…)
+// et téléphones viennent du pont Windows, plus lent : les fenêtres sont prévenues quand ils arrivent.
+let drivesInfo = [], phonesInfo = [], drivesBusy = false, phonesBusy = false;
+const withTimeout = (p, ms, v) => Promise.race([p, new Promise((r) => setTimeout(() => r(v), ms))]);
+async function quickDrives() {
+  if (!isWin) return [];
+  const letters = 'CDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+  const out = await Promise.all(letters.map(async (L) => {
+    const p = L + ':\\';
+    const info = drivesInfo.find((d) => d.path.toUpperCase() === p);
+    const ok = await withTimeout(fsp.access(p).then(() => true, () => false), 1200, !!info);
+    if (!ok) return null;
+    let size = info ? info.size : 0, free = info ? info.free : 0;
+    const st = await withTimeout(fsp.statfs ? fsp.statfs(p).catch(() => null) : Promise.resolve(null), 1200, null);
+    if (st) { size = st.blocks * st.bsize; free = st.bavail * st.bsize; }
+    return { path: p, label: info ? info.label : '', type: info ? info.type : 3, size, free, remote: info ? info.remote : '', fs: info ? info.fs : '' };
+  }));
+  return out.filter(Boolean);
+}
+let drivesAt = 0, phonesAt = 0;
+function refreshDrives() {
+  if (drivesBusy || !isWin || Date.now() - drivesAt < 15000) return;   // au plus toutes les 15 s
+  drivesBusy = true; drivesAt = Date.now();
+  helper('drives', {}, 30000).then(async (r) => {
+    drivesBusy = false;
+    if (r.ok && Array.isArray(r.list) && JSON.stringify(r.list.map((d) => [d.path, d.label, d.type])) !== JSON.stringify(drivesInfo.map((d) => [d.path, d.label, d.type]))) {
+      drivesInfo = r.list; sendAll('fx:drives', await quickDrives());
+    } else if (r.ok) drivesInfo = r.list;
+  });
+}
+function refreshPhones() {
+  if (phonesBusy || !isWin || Date.now() - phonesAt < 10000) return;
+  phonesBusy = true; phonesAt = Date.now();
+  helper('phones', {}, 30000).then((r) => {
+    phonesBusy = false;
+    const list = r.ok && Array.isArray(r.list) ? r.list : [];
+    if (JSON.stringify(list) !== JSON.stringify(phonesInfo)) { phonesInfo = list; sendAll('fx:phones', list); }
+  });
+}
+
 // ---------- Liste d'un dossier ----------
 const HIDDEN = new Set(['desktop.ini', 'thumbs.db', '$recycle.bin', 'system volume information', 'pagefile.sys', 'hiberfil.sys', 'swapfile.sys', 'dumpstack.log.tmp', 'dumpstack.log', '$windows.~ws', '$windows.~bt', '$winreagent', 'recovery', 'config.msi', 'documents and settings', 'ntuser.dat']);
 const isHidden = (name) => name.startsWith('.') || name.startsWith('~$') || HIDDEN.has(name.toLowerCase()) || /^ntuser\./i.test(name);
@@ -508,21 +549,8 @@ function handlers() {
         case 'exists': { const p = expand(a.path); try { const st = await fsp.stat(p); return { ok: true, dir: st.isDirectory(), path: p }; } catch { return { ok: false, path: p }; } }
         case 'stat': { const st = await fsp.stat(a.path); return { ok: true, size: st.size, mtime: st.mtimeMs, ctime: st.birthtimeMs, atime: st.atimeMs, dir: st.isDirectory() }; }
         case 'icon': return await icon(a.path, a.size || 32, !!a.dir);
-        case 'drives': {
-          const r = await helper('drives');
-          if (r.ok) return r.list;
-          // Sans le pont : lettres présentes
-          const out = [];
-          for (const L of 'CDEFGHIJKLMNOPQRSTUVWXYZ') {
-            const p = L + ':\\';
-            if (!fs.existsSync(p)) continue;
-            let size = 0, free = 0;
-            try { const s = fs.statfsSync(p); size = s.blocks * s.bsize; free = s.bavail * s.bsize; } catch { }
-            out.push({ path: p, label: '', type: 3, size, free });
-          }
-          return out;
-        }
-        case 'phones': { const r = await helper('phones', {}, 15000); return r.ok ? r.list : []; }
+        case 'drives': { refreshDrives(); return await quickDrives(); }
+        case 'phones': refreshPhones(); return phonesInfo;
         case 'mtplist': { const r = await helper('mtplist', { segs: a.segs }, 60000); return r; }
         case 'mtpget': {
           const op = { id: ++opSeq, kind: 'copy', label: 'Copie depuis le téléphone', done: 0, total: 1, count: 0, name: a.names.join(', '), state: 'run' };

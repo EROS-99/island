@@ -572,9 +572,27 @@ async function openItem(p, it, newTabToo) {
     return;
   }
   if (isMtp(it.path)) { toast('Copie le fichier sur le PC pour l\'ouvrir (glisse-le ou Copier / Coller).'); return; }
-  if (/\.(zip)$/i.test(it.name) && false) return;
+  if (ARCH.test(it.name) && isReal(it.path)) { askExtract(it); return; }
   const r = await fx('open', { path: it.path });
   if (r && !r.ok) toast(`Impossible d'ouvrir : ${r.error}`, { err: true });
+}
+
+// ---------- Archives (ZIP, RAR, 7z…) ----------
+const ARCH = /\.(zip|rar|7z|tar|gz|tgz|bz2|xz)$/i;
+async function askExtract(it) {
+  const name = it.name.replace(ARCH, '').replace(/\.tar$/i, '');
+  const ch = await choose(`Extraire « ${it.name} » ?`, `Le contenu sera placé dans un nouveau dossier « ${name} », ouvert juste après.`,
+    [['folder', 'Extraire et ouvrir'], ['here', 'Extraire ici'], ['win', 'Ouvrir avec Windows'], ['no', 'Annuler']]);
+  if (ch === 'folder') {
+    const r = await fx('unzip', { path: it.path, here: false });
+    showErrors(r, 'Extraction');
+    if (r && r.ok) { pushUndo(r.undo); go(pane(), r.path); }
+  } else if (ch === 'here') doUnzip(it, true);
+  else if (ch === 'win') fx('open', { path: it.path });
+}
+function extractSelected() {
+  const it = selItems().find((x) => ARCH.test(x.name) && isReal(x.path));
+  if (it) askExtract(it);
 }
 
 // ---------- Actions sur les fichiers ----------
@@ -1038,7 +1056,7 @@ async function renderInfo() {
   }
   const st = await fx('stat', { path: it.path });
   if (tok !== infoTok) return;
-  if (st && st.ok) { row('Modifié', fmtDate(st.mtime)); row('Créé', fmtDate(st.ctime)); }
+  if (st && st.ok) { if (!it.dir) sizeDd.textContent = fmtSize(st.size); row('Modifié', fmtDate(st.mtime)); row('Créé', fmtDate(st.ctime)); }
   row('Emplacement', parentOf(it.path) || '');
   infoTags(box, [it]);
   const btns = document.createElement('div'); btns.className = 'btns';
@@ -1225,6 +1243,8 @@ function syncChrome() {
 function updateStatus() {
   const p = pane();
   if (!p) return;
+  const arch = selItems(p).filter((x) => ARCH.test(x.name) && isReal(x.path));
+  $('a-extract').hidden = arch.length !== 1;
   const n = (p.shown || []).length;
   const sel = selItems(p);
   const size = sel.reduce((s, x) => s + (x.dir ? 0 : x.size || 0), 0);
@@ -1257,6 +1277,7 @@ $('b-refresh').onclick = () => load(pane());
 $('tab-add').onclick = () => newTab();
 $('t-split').onclick = toggleSplit;
 $('t-info').onclick = toggleInfo;
+$('a-extract').onclick = extractSelected;
 $('a-new').onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); menu(newMenu(), r.left, r.bottom + 4); };
 $('a-sort').onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); menu(sortMenu(pane()), r.left, r.bottom + 4); };
 $('a-view').onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); menu(viewMenu(), r.left, r.bottom + 4); };
@@ -1374,6 +1395,17 @@ setInterval(() => { if (!document.hidden && curTab) curTab.panes.forEach(softRef
 window.addEventListener('focus', () => { if (curTab) curTab.panes.forEach(softRefresh); });
 
 // ---------- Messages d'Island ----------
+// Détails des disques / téléphones arrivés plus tard : on met à jour Ce PC et la barre latérale
+api.onFx('fx:drives', (list) => {
+  drivesCache = (list || []).filter((d) => d.type !== 5 || d.size > 0);
+  renderSide(); renderCrumbs(); renderTabs();
+  for (const p of curTab.panes) if (p.path === 'island:pc' && !p.search) load(p);
+});
+api.onFx('fx:phones', (list) => {
+  phonesCache = list || [];
+  renderSide();
+  for (const p of curTab.panes) if (p.path === 'island:pc' && !p.search) load(p);
+});
 api.onFx('fx:changed', (d) => { for (const t of tabs) for (const p of t.panes) if (p.id === Number(d.key) && !p.search && t === curTab) load(p); });
 api.onFx('fx:open', (d) => { newTab(d.path, d.select); });
 api.onFx('fx:state', (s) => {
@@ -1409,7 +1441,8 @@ window.addEventListener('drop', (e) => { e.preventDefault(); if (!e.target.close
   $('info').hidden = !showInfo;
   $('t-info').classList.toggle('on', showInfo);
   if (INIT.max) api.onFx && document.dispatchEvent(new Event('max'));
-  await loadDrives();
-  fx('phones').then((ph) => { phonesCache = Array.isArray(ph) ? ph : []; renderSide(); });
+  // On affiche tout de suite ; disques et téléphones se complètent quand ils arrivent
   newTab(q.get('path') || null, q.get('select') || null);
+  loadDrives().then(() => { renderSide(); renderCrumbs(); });
+  fx('phones').then((ph) => { phonesCache = Array.isArray(ph) ? ph : []; renderSide(); });
 })();
