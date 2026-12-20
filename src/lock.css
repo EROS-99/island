@@ -76,9 +76,28 @@ body.leaving .bg, body.leaving .shade, body.leaving .corner, body.leaving .hint 
 .l-next { font-size: 13px; opacity: .55; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .l-now.swap { opacity: 0; }
 
-/* Citation */
-.quote blockquote { font-size: 15px; line-height: 1.45; font-style: italic; flex: 1; display: flex; align-items: center; }
-.quote cite { font-size: 12px; opacity: .75; font-style: normal; text-align: right; }
+/* Citation : carte illustrée par l'ambiance de la citation */
+.card.quote { position: relative; overflow: hidden; flex: 1.3 1 0; max-width: 470px; min-height: 190px; background: #0d1230; transition: opacity .5s; }
+.card.quote.swap { opacity: 0; }
+.q-scene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.q-veil { position: absolute; inset: 0; background: linear-gradient(to bottom, rgba(0,0,0,.4), rgba(0,0,0,.22) 40%, rgba(0,0,0,.6)); }
+.quote > header, .quote blockquote, .quote cite { position: relative; text-shadow: 0 1px 10px rgba(0,0,0,.6); }
+.quote > header { display: flex; align-items: center; gap: 8px; }
+.quote > header span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.q-next { width: 26px; height: 26px; border-radius: 50%; border: 0; background: rgba(255,255,255,.16); color: #fff; display: grid; place-items: center; cursor: pointer; backdrop-filter: blur(10px); transition: background .2s, transform .4s; }
+.q-next:hover { background: rgba(255,255,255,.3); }
+.q-next:active { transform: rotate(180deg); }
+.q-next svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.quote blockquote { font-size: 16px; line-height: 1.45; font-style: italic; font-weight: 500; flex: 1; display: flex; align-items: center; }
+.quote cite { font-size: 12.5px; opacity: .9; font-style: normal; text-align: right; }
+
+/* Fond « ambiance de la citation » sur tout l'écran */
+[hidden] { display: none !important; }
+.scene-bg { position: fixed; inset: 0; width: 100%; height: 100%; display: block; animation: bgIn 1.2s ease both; transition: opacity .6s; }
+.scene-bg.swap { opacity: 0; }
+body.scene .shade { background: linear-gradient(to bottom, rgba(0,0,0,.35), rgba(0,0,0,.05) 35%, rgba(0,0,0,.4)); }
+body.scene .card.quote .q-scene, body.scene .card.quote .q-veil { display: none; }
+body.scene .card.quote { background: rgba(20,20,40,.35); }
 
 /* Coin : batterie */
 .corner { position: fixed; right: 22px; bottom: 18px; display: flex; gap: 14px; font-size: 13px; text-shadow: 0 1px 6px rgba(0,0,0,.4); }

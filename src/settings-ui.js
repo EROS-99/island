@@ -159,11 +159,12 @@ const SECTIONS = [
       { type: 'segment', key: 'lock.media', label: 'Lecture en cours', desc: 'YouTube, Spotify… Sans paroles trouvées, la miniature reste',
         options: [['cover', 'Grande miniature'], ['lyrics', 'Paroles']] },
       { type: 'toggle', key: 'lock.weather', label: 'Météo', desc: 'Ville choisie dans la page Météo, et les 3 jours suivants' },
-      { type: 'toggle', key: 'lock.quotes', label: 'Citation', desc: 'Une nouvelle à chaque fois : proverbes africains, La Fontaine, Hugo…' },
+      { type: 'toggle', key: 'lock.quotes', label: 'Citation', desc: '169 citations (proverbes africains, La Fontaine, Hugo, Mandela…), chacune avec son ambiance animée. Toutes passent avant qu\'une revienne.' },
       { type: 'text', key: 'lock.name', label: 'Ton prénom', desc: 'Pour « Bonsoir … ». Vide : le nom du compte Windows', placeholder: 'Henoc' }
     ], when: (S) => S['lock.enabled'] },
     { title: 'Apparence', rows: [
-      { type: 'segment', key: 'lock.bg', label: 'Fond', options: [['wallpaper', 'Fond du bureau'], ['gradient', 'Dégradé animé']] },
+      { type: 'segment', key: 'lock.bg', label: 'Fond', desc: 'Ambiance : le paysage animé de la citation (lever de soleil, mer, montagne, savane…) remplit tout l\'écran',
+        options: [['quote', 'Ambiance de la citation'], ['wallpaper', 'Fond du bureau'], ['gradient', 'Dégradé animé']] },
       { type: 'toggle', key: 'lock.dim', label: 'Assombrir après 30 s', desc: 'Économise la batterie ; bouger la souris rallume' }
     ], when: (S) => S['lock.enabled'] }
   ] },

@@ -7,6 +7,7 @@
 </head>
 <body>
   <div id="bg" class="bg"></div>
+  <canvas id="scene-bg" class="scene-bg" hidden></canvas>
   <div class="shade"></div>
 
   <main id="stage" class="stage">
@@ -56,7 +57,10 @@
 
       <!-- Citation -->
       <article id="c-quote" class="card quote" hidden>
-        <header>Citation du moment</header>
+        <canvas id="q-scene" class="q-scene"></canvas>
+        <div class="q-veil"></div>
+        <header><span id="q-mood">Citation du moment</span>
+          <button id="q-next" class="q-next" title="Une autre citation"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg></button></header>
         <blockquote id="q-text"></blockquote>
         <cite id="q-who"></cite>
       </article>
@@ -73,6 +77,7 @@
   <div id="dim" class="dim"></div>
 
   <script src="quotes.js"></script>
+  <script src="lock-scenes.js"></script>
   <script src="lock-ui.js"></script>
 </body>
 </html>

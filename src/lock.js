@@ -16,6 +16,27 @@ let canShow = () => true; // la page d'accueil (main.js) dit si une vidéo plein
 let armed = true;         // évite de réafficher tant que le PC n'a pas été réutilisé
 let wallCache = { key: '', url: '' };
 
+// Citation : on pioche dans un paquet mélangé, pour voir toutes les citations avant d'en revoir une
+let quoteNow = -1;
+function nextQuote() {
+  let n = 0;
+  try { n = require('./quotes.js').QUOTES.length; } catch { return -1; }
+  if (!n) return -1;
+  const file = path.join(app.getPath('userData'), 'citations.json');
+  let d = {};
+  try { d = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { }
+  if (!Array.isArray(d.deck) || d.n !== n || !d.deck.length) {
+    const deck = Array.from({ length: n }, (_, i) => i);
+    for (let i = n - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [deck[i], deck[j]] = [deck[j], deck[i]]; }
+    if (deck[0] === d.last && n > 1) deck.push(deck.shift());
+    d = { n, deck };
+  }
+  const i = d.deck.shift();
+  d.last = i;
+  try { fs.writeFileSync(file, JSON.stringify(d)); } catch { }
+  return i;
+}
+
 function send(ch, ...a) { for (const w of wins) if (!w.isDestroyed()) w.webContents.send(ch, ...a); }
 
 // Fond d'écran actuel du bureau (fichier « TranscodedWallpaper » de Windows, sinon le chemin du registre)
@@ -54,6 +75,7 @@ function payload(main) {
     main,
     name: userName(),
     bg: settings.get('lock.bg') === 'wallpaper' ? wallpaper() : '',
+    quote: quoteNow,
     bgKind: settings.get('lock.bg'),
     mediaMode: settings.get('lock.media'),
     quotes: settings.get('lock.quotes'),
@@ -71,6 +93,7 @@ function show(reason) {
   shown = true;
   armed = false;
   missed = new Map();
+  quoteNow = nextQuote();
   log('[verrou] écran affiché ·', reason);
   const prim = screen.getPrimaryDisplay();
   for (const d of screen.getAllDisplays()) {

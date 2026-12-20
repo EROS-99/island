@@ -28,29 +28,47 @@ function apply(d) {
   if (D.bg) { bg.classList.remove('gradient'); bg.style.backgroundImage = `url("${D.bg}")`; }
   else { bg.style.backgroundImage = ''; bg.classList.add('gradient'); }
   tick();
+  showQuote(quoteIdx >= 0 ? quoteIdx : (Number.isInteger(D.quote) && D.quote >= 0 ? D.quote : -1), false);
   if (!D.main) return;
   $('c-quote').hidden = !D.quotes;
-  if (D.quotes) pickQuote();
   if (D.weather) loadWeather(); else $('c-wx').hidden = true;
   onMedia(D.media);
   onMissed(D.missed || []);
 }
 
-// ---------- Citation (une nouvelle à chaque affichage, pas la même que la dernière fois) ----------
-let quoteDone = false;
-function pickQuote() {
-  if (quoteDone) return;
-  quoteDone = true;
-  const Q = window.ISLAND_QUOTES || [];
+// ---------- Citation et son ambiance (choisie par Island : toutes passent avant qu'une revienne) ----------
+const Q = window.ISLAND_QUOTES || [];
+let quoteIdx = -1, cardScene = null, bgScene = null, sceneMood = '';
+function showQuote(i, animate) {
   if (!Q.length) { $('c-quote').hidden = true; return; }
-  let last = -1;
-  try { last = Number(localStorage.getItem('lockQuote')); } catch { }
-  let i = Math.floor(Math.random() * Q.length);
-  if (i === last) i = (i + 1) % Q.length;
-  try { localStorage.setItem('lockQuote', String(i)); } catch { }
-  $('q-text').textContent = '«\u00a0' + Q[i][0] + '\u00a0»';
-  $('q-who').textContent = '— ' + Q[i][1];
+  if (i < 0 || i >= Q.length) i = Math.floor(Math.random() * Q.length);
+  const [text, who, mood] = Q[i];
+  const fullBg = D.bgKind === 'quote' && D.quotes !== false;
+  document.body.classList.toggle('scene', fullBg);
+  const fill = () => {
+    quoteIdx = i;
+    $('q-text').textContent = '«\u00a0' + text + '\u00a0»';
+    $('q-who').textContent = '— ' + who;
+    $('q-mood').textContent = 'Citation du moment · ' + ((window.ISLAND_MOODS || {})[mood] || '');
+    // Fond plein écran (aussi sur les autres écrans) ou petite scène dans la carte
+    $('scene-bg').hidden = !fullBg;
+    if (fullBg) { $('bg').style.display = 'none'; if (!bgScene || sceneMood !== mood) { if (bgScene) bgScene.stop(); bgScene = IslandScene.create($('scene-bg'), mood, { scale: 0.5, fps: 30 }); } }
+    else { $('bg').style.display = ''; if (bgScene) { bgScene.stop(); bgScene = null; } }
+    if (D.main && !fullBg && D.quotes) { if (!cardScene || sceneMood !== mood) { if (cardScene) cardScene.stop(); cardScene = IslandScene.create($('q-scene'), mood, { scale: 1 }); } }
+    else if (cardScene) { cardScene.stop(); cardScene = null; }
+    sceneMood = mood;
+  };
+  if (!animate) { fill(); return; }
+  $('c-quote').classList.add('swap'); $('scene-bg').classList.add('swap');
+  setTimeout(() => { sceneMood = ''; fill(); $('c-quote').classList.remove('swap'); $('scene-bg').classList.remove('swap'); }, 500);
 }
+$('q-next').addEventListener('click', (e) => {
+  e.stopPropagation();
+  wake();
+  let j = Math.floor(Math.random() * Q.length);
+  if (j === quoteIdx) j = (j + 1) % Q.length;
+  showQuote(j, true);
+});
 
 // ---------- Météo ----------
 const WX = [
@@ -224,7 +242,7 @@ window.addEventListener('mousemove', (e) => {
 });
 window.addEventListener('keydown', (e) => { e.preventDefault(); if (document.body.classList.contains('dimmed')) { wake(); return; } leave(); });
 window.addEventListener('mousedown', (e) => {
-  if (e.target.closest('.m-ctl')) return;
+  if (e.target.closest('.m-ctl, .q-next')) return;
   if (document.body.classList.contains('dimmed')) { wake(); return; }
   leave();
 });

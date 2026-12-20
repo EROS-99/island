@@ -125,7 +125,7 @@ const DEFAULTS = {
   'lock.media': 'cover',        // cover (grande miniature) | lyrics (paroles synchronisées)
   'lock.weather': true,
   'lock.quotes': true,
-  'lock.bg': 'wallpaper',       // wallpaper (fond du bureau) | gradient (dégradé animé)
+  'lock.bg': 'quote',           // quote (ambiance de la citation) | wallpaper (fond du bureau) | gradient (dégradé animé)
   'lock.dim': true,             // assombrir après 30 s
   'lock.name': '',              // prénom dans « Bonsoir … » (vide = nom du compte Windows)
 
@@ -168,7 +168,7 @@ const ENUMS = {
   'lock.media': ['cover', 'lyrics'],
   'files.theme': ['auto', 'dark', 'light'],
   'files.startAt': ['pc', 'home'],
-  'lock.bg': ['wallpaper', 'gradient'],
+  'lock.bg': ['quote', 'wallpaper', 'gradient'],
   'lock.idleMin': [0, 2, 5, 10, 15, 30],
   'cursor.theme': ['blob', 'ghost', 'cat', 'neon', 'candy', 'flame', 'shadow', 'rolled', 'custom'],
   'cursor.size': [32, 48, 64, 96, 128]
