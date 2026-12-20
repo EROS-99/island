@@ -300,6 +300,8 @@ function menuItems() {
   }
   items.push(
     { label: 'Paramètres…', click: () => openSettings() },
+    { label: 'Lecteur Island (musique)', click: () => files.openPlayer([], 0) },
+    { label: 'Fichiers Island', click: () => files.reveal(null) },
     { label: 'Écran de verrouillage', enabled: !!settings.get('lock.enabled'), click: () => setTimeout(() => lock.show('menu'), 300) },
     { label: 'Afficher la pilule', type: 'checkbox', checked: settings.get('island.enabled'),
       click: (mi) => settings.set('island.enabled', mi.checked) },

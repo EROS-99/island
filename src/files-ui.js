@@ -863,6 +863,9 @@ function contextMenu(p, it, x, y) {
   items.push({ label: 'Ouvrir', icon: 'open', do: () => sel.forEach((s) => openItem(p, s)), key: 'Entrée' });
   if (one && one.dir) items.push({ label: 'Ouvrir dans un nouvel onglet', icon: 'tab', do: () => newTab(one.path) }, { label: 'Ouvrir dans une nouvelle fenêtre', icon: 'window', do: () => fx('win', { do: 'new', path: one.path }) });
   if (one && !one.dir && isReal(one.path)) items.push({ label: 'Ouvrir avec…', icon: 'open', do: () => fx('openWith', { path: one.path }) }, { label: 'Aperçu rapide', icon: 'eye', do: () => quickLook(p), key: 'Espace' });
+  const songs = sel.filter((x) => AUD.test(x.name) && isReal(x.path));
+  if (songs.length) items.push({ label: songs.length > 1 ? `Lire ces ${songs.length} musiques` : 'Lire dans le Lecteur Island', icon: 'music', do: () => playMusic(p, songs[0]) },
+    { label: 'Ajouter à la file du Lecteur', icon: 'plus', do: () => { fx('player', { list: songs.map((x) => x.path), add: true }); toast('Ajouté à la file du Lecteur'); } });
   if (!files.length) { menu(items.concat(['-', { label: 'Copier', icon: 'copy', do: () => doCopy(false), key: 'Ctrl+C' }]), x, y); return; }
   items.push('-',
     { label: 'Couper', icon: 'cut', do: () => doCopy(true), key: 'Ctrl+X' },

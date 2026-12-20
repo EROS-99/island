@@ -479,6 +479,16 @@ function watch(win, key, dir) {
 }
 
 // ---------- Fenêtres ----------
+// Icône de l'Explorateur (dossier jaune), pour la barre des tâches de Windows
+let explorerImg = null;
+async function explorerIcon() {
+  if (explorerImg) return explorerImg;
+  try {
+    const img = await app.getFileIcon(path.join(process.env.WINDIR || 'C:\\Windows', 'explorer.exe'), { size: 'large' });
+    if (!img.isEmpty()) explorerImg = img;
+  } catch { }
+  return explorerImg;
+}
 const winBuild = () => { const m = os.release().split('.'); return Number(m[2] || 0); };
 function open(target, opts = {}) {
   const t = target ? expand(target) : null;
@@ -498,13 +508,15 @@ function open(target, opts = {}) {
     frame: false, show: false, title: 'Fichiers Island',
     backgroundColor: acrylic ? '#00000000' : (nativeTheme.shouldUseDarkColors ? '#202020' : '#f3f3f3'),
     ...(acrylic ? { backgroundMaterial: 'acrylic' } : {}),
-    icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
+    icon: path.join(__dirname, '..', 'assets', 'icon256.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, plugins: true, sandbox: false }
   });
   wins.add(w);
-  // Rangée avec l'Explorateur (dock d'Island et barre de Windows), avec son icône
+  // Rangée avec l'Explorateur (dock d'Island et barre de Windows), avec l'icône de l'Explorateur (dossier)
   if (isWin) {
-    try { w.setAppDetails({ appId: 'Microsoft.Windows.Explorer', appIconPath: path.join(process.env.WINDIR || 'C:\\Windows', 'explorer.exe'), appIconIndex: 0 }); } catch { }
+    const explorer = path.join(process.env.WINDIR || 'C:\\Windows', 'explorer.exe');
+    try { w.setAppDetails({ appId: 'Microsoft.Windows.Explorer', appIconPath: explorer, appIconIndex: 0 }); } catch { }
+    explorerIcon().then((img) => { if (img && !w.isDestroyed()) w.setIcon(img); });
   }
   const q = { acrylic: acrylic ? '1' : '0' };
   if (t) q.path = t;
@@ -532,10 +544,67 @@ function reveal(p) {
   return open(p);
 }
 
+// ---------- Bibliothèque du Lecteur : favoris, playlists, récents, infos des morceaux ----------
+const libFile = () => path.join(app.getPath('userData'), 'lecteur.json');
+let lib = null;
+function loadLib() {
+  if (lib) return lib;
+  try { lib = JSON.parse(fs.readFileSync(libFile(), 'utf8')); } catch { lib = {}; }
+  for (const k of ['favorites', 'playlists', 'history']) if (!Array.isArray(lib[k])) lib[k] = [];
+  if (!lib.meta || typeof lib.meta !== 'object') lib.meta = {};
+  if (!lib.session || typeof lib.session !== 'object') lib.session = null;
+  return lib;
+}
+let libT = null;
+function saveLib() {
+  clearTimeout(libT);
+  libT = setTimeout(() => { try { fs.writeFileSync(libFile(), JSON.stringify(lib)); } catch (e) { log('[lecteur] sauvegarde impossible :', e.message); } }, 400);
+}
+// Toutes les musiques des dossiers Musique et Téléchargements (sous-dossiers compris)
+const AUDIO_RE = /\.(mp3|m4a|flac|wav|ogg|opus|aac|wma|weba)$/i;
+async function scanMusic() {
+  const roots = [];
+  for (const k of ['music', 'downloads']) { try { roots.push(app.getPath(k)); } catch { } }
+  const out = [], seen = new Set();
+  const queue = [...roots];
+  let dirs = 0;
+  while (queue.length && dirs < 3000 && out.length < 8000) {
+    const d = queue.shift(); dirs++;
+    let ents; try { ents = await fsp.readdir(d, { withFileTypes: true }); } catch { continue; }
+    for (const e of ents) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) { if (!isHidden(e.name) && !SKIP.has(e.name.toLowerCase())) queue.push(p); continue; }
+      if (!AUDIO_RE.test(e.name) || seen.has(p.toLowerCase())) continue;
+      seen.add(p.toLowerCase());
+      let st = null; try { st = await fsp.stat(p); } catch { }
+      out.push({ path: p, name: e.name, mtime: st ? st.mtimeMs : 0, size: st ? st.size : 0 });
+    }
+  }
+  return out;
+}
+// Petite pochette (listes) : réduite, gardée en mémoire
+const thumbCache = new Map();
+async function audioThumb(file) {
+  if (thumbCache.has(file)) return thumbCache.get(file);
+  let url = '';
+  try {
+    const m = await audioMeta(file);
+    const L = loadLib();
+    L.meta[file] = { t: m.title || '', a: m.artist || '', al: m.album || '', y: m.year || '' };
+    saveLib();
+    if (m.cover) { const img = nativeImage.createFromDataURL(m.cover); if (!img.isEmpty()) url = 'data:image/jpeg;base64,' + img.resize({ width: 96, height: 96, quality: 'good' }).toJPEG(82).toString('base64'); }
+  } catch { }
+  if (thumbCache.size > 800) thumbCache.delete(thumbCache.keys().next().value);
+  thumbCache.set(file, url);
+  return url;
+}
+
 // ---------- Lecteur Island (fenêtre de musique à part) ----------
 let playerWin = null, playerQueued = null;
 function openPlayer(list, index, add) {
+  list = list || [];
   if (playerWin && !playerWin.isDestroyed()) {
+    if (!list.length) { if (playerWin.isMinimized()) playerWin.restore(); playerWin.show(); playerWin.focus(); return; }
     playerWin.webContents.send('fx:player', { list, index, add });
     if (playerWin.isMinimized()) playerWin.restore();
     playerWin.show();
@@ -546,10 +615,10 @@ function openPlayer(list, index, add) {
   playerWin = new BrowserWindow({
     width: 760, height: 520, minWidth: 360, minHeight: 480, frame: false, show: false, title: 'Lecteur Island',
     backgroundColor: '#14121c', x: wa.x + wa.width - 800, y: wa.y + Math.round((wa.height - 520) / 2),
-    icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
+    icon: path.join(__dirname, '..', 'assets', 'player256.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' }
   });
-  playerQueued = { list, index, add: false };
+  playerQueued = list.length ? { list, index, add: false } : { restore: true };
   playerWin.loadFile(path.join(__dirname, 'player.html'));
   playerWin.webContents.once('did-finish-load', () => {
     if (playerQueued) playerWin.webContents.send('fx:player', playerQueued);
@@ -716,6 +785,17 @@ function handlers() {
         case 'watch': watch(win, a.key, a.dir); if (win && a.dir && /^([a-z]:\\|\\\\)/i.test(a.dir)) { win.fxCurrent = a.dir; pushRecent(a.dir); } return true;
         case 'audioMeta': return await audioMeta(a.path);
         case 'player': openPlayer((a.list || []).filter((p) => typeof p === 'string'), a.index || 0, !!a.add); return true;
+        case 'lib': { const L = loadLib(); return { favorites: L.favorites, playlists: L.playlists, history: L.history, meta: L.meta, session: L.session }; }
+        case 'libSave': {
+          const L = loadLib();
+          for (const k of ['favorites', 'playlists', 'history']) if (Array.isArray(a[k])) L[k] = a[k];
+          if (a.session !== undefined) L.session = a.session;
+          if (a.meta && typeof a.meta === 'object') Object.assign(L.meta, a.meta);
+          saveLib(); return true;
+        }
+        case 'libScan': return await scanMusic();
+        case 'audioThumb': return await audioThumb(a.path);
+        case 'reveal': reveal(a.path); return true;
         case 'playerWin': {
           if (!playerWin || playerWin.isDestroyed()) return false;
           if (a.do === 'min') playerWin.minimize(); else if (a.do === 'close') playerWin.close();
@@ -749,7 +829,7 @@ function handlers() {
           if (!files.length) return false;
           let img = null;
           try { img = await app.getFileIcon(files[0], { size: 'large' }); } catch { }
-          if (!img || img.isEmpty()) img = nativeImage.createFromPath(path.join(__dirname, '..', 'assets', 'icon.png')).resize({ width: 32 });
+          if (!img || img.isEmpty()) img = nativeImage.createFromPath(path.join(__dirname, '..', 'assets', 'icon256.png')).resize({ width: 32 });
           e.sender.startDrag({ file: files[0], files, icon: img });
           return true;
         }
@@ -885,4 +965,4 @@ function openFolder(p) {
   return false;
 }
 
-module.exports = { init, open, reveal, openFolder, stop, setDefault, onShelf: null, openSettings: null };
+module.exports = { init, open, reveal, openFolder, stop, setDefault, openPlayer, onShelf: null, openSettings: null };

@@ -25,6 +25,11 @@
       <div class="info">
         <b id="title">—</b>
         <span id="sub"></span>
+        <div class="np-acts">
+          <button id="np-fav" class="heart" title="Ajouter aux favoris"><svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-9.2-9A5 5 0 0 1 12 6a5 5 0 0 1 9.2 5C19 15.6 12 20 12 20z"/></svg></button>
+          <button id="np-add" title="Ajouter à une playlist"><svg viewBox="0 0 24 24"><path d="M3 6h12M3 12h12M3 18h7M18 13v8M14 17h8"/></svg></button>
+          <button id="np-more" title="Plus"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button>
+        </div>
       </div>
       <div class="seek">
         <span id="cur">0:00</span>
@@ -45,14 +50,25 @@
       <div id="err" class="err" hidden><span id="err-text"></span><button id="err-open">Ouvrir avec Windows</button></div>
     </section>
 
-    <section class="queue">
-      <h6><span id="q-title">File d'attente</span><button id="q-clear" title="Vider la liste (sauf le morceau en cours)">Vider</button></h6>
-      <ol id="queue"></ol>
-      <p class="q-hint">Glisse des musiques ici pour les ajouter</p>
+    <section class="panel">
+      <nav class="ptabs">
+        <button data-v="queue" class="on">En cours</button>
+        <button data-v="fav">Favoris</button>
+        <button data-v="lists">Playlists</button>
+        <button data-v="lib">Bibliothèque</button>
+        <button data-v="recent">Récents</button>
+      </nav>
+      <div class="phead" id="phead"></div>
+      <div class="psearch" id="psearch"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="q" placeholder="Rechercher un titre, un artiste, un album" spellcheck="false"></div>
+      <ol id="list" class="list"></ol>
+      <p class="q-hint" id="hint"></p>
     </section>
   </main>
 
   <audio id="audio" preload="auto"></audio>
+  <div id="menu" class="menu" hidden></div>
+  <div id="modal" class="modal" hidden><div class="mbox"><h4 id="m-title"></h4><input id="m-input" spellcheck="false"><div class="macts"><button id="m-no">Annuler</button><button id="m-ok" class="pri">OK</button></div></div></div>
+  <div id="toast" class="toast" hidden></div>
   <script src="player.js"></script>
 </body>
 </html>
