@@ -1,6 +1,6 @@
 {
   "name": "island",
-  "version": "0.28.1",
+  "version": "0.28.2",
   "description": "Dynamic Island pour Windows",
   "main": "src/main.js",
   "scripts": {
@@ -28,7 +28,12 @@
     "files": [
       "src/**/*",
       "assets/**/*",
-      "package.json"
+      "package.json",
+      "!**/node_modules/sql.js/dist/!(sql-wasm.js|sql-wasm.wasm)",
+      "!**/node_modules/sql.js/{logo.svg,eslint.config.cjs,*.md,AUTHORS}",
+      "!**/node_modules/**/*.{md,markdown,map,ts,mts,cts}",
+      "!**/node_modules/**/{test,tests,__tests__,docs,doc,example,examples,.github}/**",
+      "!**/node_modules/**/{CHANGELOG*,HISTORY*,*.txt}"
     ],
     "asarUnpack": [
       "src/*.ps1"
@@ -56,9 +61,16 @@
     "publish": [
       {
         "provider": "github",
+        "owner": "EROS-99",
+        "repo": "island",
         "releaseType": "release"
       }
-    ]
+    ],
+    "electronLanguages": [
+      "fr",
+      "en-US"
+    ],
+    "compression": "maximum"
   },
   "repository": "github:EROS-99/island"
 }

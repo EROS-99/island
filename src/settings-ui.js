@@ -28,261 +28,209 @@ const ICON = {
 
 // ---------- Description des pages ----------
 const SECTIONS = [
-  { id: 'general', label: 'Général', icon: 'gear', color: '#8e8e93', groups: [
-    { title: 'Dynamic Island', rows: [
-      { type: 'toggle', key: 'island.enabled', label: 'Afficher la pilule',
-        desc: 'Désactivée, Island reste ouvert près de l\'horloge (paramètres, mises à jour)' },
+  // ===== Island =====
+  { id: 'general', cat: 'Island', label: 'Général', icon: 'gear', color: '#8e8e93', groups: [
+    { rows: [
+      { type: 'toggle', key: 'island.enabled', label: 'Afficher la pilule', desc: 'Désactivée, Island reste près de l\'horloge' },
+      { type: 'startup', label: 'Lancer avec Windows' },
+      { type: 'toggle', key: 'hideFullscreen', label: 'Masquer en plein écran', desc: 'Jeux, vidéos, diaporamas' },
+      { type: 'toggle', key: 'sounds', label: 'Sons des rappels', desc: 'Pomodoro, eau, batterie faible' }
+    ] },
+    { title: 'Souris sur la pilule', rows: [
       { type: 'segment', key: 'island.passThrough', label: 'Cliquer derrière la pilule', col: true,
-        desc: 'Navigateur : dans Brave, Chrome, Edge…, la pilule devient transparente au survol (clic rapide = sur tes onglets) et s\'ouvre après 3,5 s. Ailleurs, elle marche normalement. Alt maintenu : toujours traversable.',
-        options: [['dwell', 'Navigateur'], ['alt', 'Seulement avec Alt'], ['always', 'Toujours laisser passer'], ['off', 'Jamais']] }
+        desc: 'Navigateur : dans Chrome, Brave, Edge…, un clic rapide passe à tes onglets ; la pilule s\'ouvre si tu restes dessus. Alt maintenu : toujours traversable.',
+        options: [['dwell', 'Navigateur'], ['alt', 'Avec Alt'], ['always', 'Toujours'], ['off', 'Jamais']] },
+      { type: 'segment', key: 'island.dwell', label: 'Temps avant ouverture (navigateur)', col: true, when: (S) => S['island.passThrough'] === 'dwell',
+        desc: 'Combien de temps garder la souris sur la pilule pour l\'ouvrir',
+        options: [[1, '1 s'], [2, '2 s'], [3.5, '3,5 s'], [5, '5 s'], [10, '10 s'], [15, '15 s']] }
     ] },
-    { title: 'Démarrage', rows: [
-      { type: 'startup', label: 'Lancer avec Windows', desc: "Island s'ouvre tout seul à l'allumage du PC" }
-    ] },
-    { title: 'Sons', rows: [
-      { type: 'toggle', key: 'sounds', label: 'Sons des rappels', desc: 'Pomodoro, eau et batterie faible' }
-    ] },
-    { title: 'Plein écran', rows: [
-      { type: 'toggle', key: 'hideFullscreen', label: 'Masquer en plein écran', desc: 'Jeux, vidéos et diaporamas qui remplissent l\'écran' }
-    ] }
+    { title: 'Ville pour la météo', desc: 'Utilisée par la pilule, le dock et l\'écran de verrouillage.', rows: [{ type: 'place' }] }
   ] },
 
-  { id: 'pill', label: 'Apparence', icon: 'brush', color: '#5e5ce6', groups: [
-    { title: 'Forme', rows: [
-      { type: 'segment', key: 'island.design', label: 'Forme d\'Island',
-        desc: 'Pilule : flottante sous le haut de l\'écran. Encoche : collée tout en haut, comme sur un MacBook. Mêmes fonctions dans les deux.',
+  { id: 'pill', cat: 'Island', label: 'Apparence', icon: 'brush', color: '#5e5ce6', groups: [
+    { rows: [
+      { type: 'segment', key: 'island.design', label: 'Forme', desc: 'Encoche : collée en haut, comme un MacBook',
         options: [['pill', 'Pilule'], ['notch', 'Encoche']] }
     ] },
     { rows: [{ type: 'preview' }] },
-    { title: 'Style', rows: [
-      { type: 'segment', key: 'appearance.style', label: 'Style de la pilule',
-        options: [['black', 'Noir'], ['glass', 'Verre']] },
+    { title: 'Style et place', rows: [
+      { type: 'segment', key: 'appearance.style', label: 'Style', options: [['black', 'Noir'], ['glass', 'Verre']] },
       { type: 'segment', key: 'appearance.glass', label: 'Opacité du verre', when: (S) => S['appearance.style'] === 'glass',
-        options: [['light', 'Léger'], ['medium', 'Moyen'], ['strong', 'Fort']] }
-    ], desc: 'Verre : pilule translucide avec reflets. Windows ne permet pas de flouter le bureau derrière une fenêtre en forme de pilule.', when: (S) => S['island.design'] !== 'notch' },
-    { title: 'Position', rows: [
+        options: [['light', 'Léger'], ['medium', 'Moyen'], ['strong', 'Fort']] },
       { type: 'segment', key: 'appearance.position', label: 'Emplacement',
-        options: [['left', 'En haut à gauche'], ['center', 'Au centre'], ['right', 'À droite']] },
+        options: [['left', 'À gauche'], ['center', 'Au centre'], ['right', 'À droite']] },
       { type: 'stepper', key: 'appearance.offsetY', label: 'Décalage depuis le haut', min: 0, max: 80, step: 4, unit: 'px' }
     ], when: (S) => S['island.design'] !== 'notch' },
     { title: 'Taille', rows: [
-      { type: 'segment', key: 'size', col: true, label: 'Taille de la pilule', desc: 'Appliquée tout de suite',
+      { type: 'segment', key: 'size', col: true, label: 'Taille de la pilule',
         options: [['auto', 'Auto'], [1, '100 %'], [1.15, '115 %'], [1.3, '130 %'], [1.5, '150 %']] }
     ] },
-    { title: 'Informations dans la pilule fermée', rows: [
+    { title: 'Pilule fermée', rows: [
       { type: 'toggle', key: 'showClock', label: 'Heure' },
-      { type: 'toggle', key: 'showDate', label: 'Date', desc: 'Par exemple « Dim 29 »' },
-      { type: 'toggle', key: 'showTemp', label: 'Température', desc: 'Avec l\'icône météo de la ville choisie' },
-      { type: 'toggle', key: 'minimal', label: 'Pilule minimale', desc: 'Plus petite quand rien ne joue : heure, date et point seulement' }
+      { type: 'toggle', key: 'showDate', label: 'Date' },
+      { type: 'toggle', key: 'showTemp', label: 'Température' },
+      { type: 'toggle', key: 'minimal', label: 'Pilule minimale', desc: 'Plus petite quand rien ne joue' }
     ] },
     { title: 'Fond animé d\'inactivité', rows: [
       { type: 'toggle', key: 'idle.anim', label: 'Fond animé', desc: 'Quand rien ne se passe, la pilule s\'élargit et montre ton image' },
       { type: 'idleImage', when: (S) => S['idle.anim'] },
       { type: 'idleFocus', when: (S) => S['idle.anim'] && S['idle.image'] },
-      { type: 'toggle', key: 'idle.weather', label: 'Météo par-dessus', when: (S) => S['idle.anim'],
-        desc: 'Pluie, orage, nuages, soleil ou étoiles selon la vraie météo' },
+      { type: 'toggle', key: 'idle.weather', label: 'Météo par-dessus', when: (S) => S['idle.anim'] },
       { type: 'segment', key: 'idle.delay', label: 'Après', when: (S) => S['idle.anim'],
         options: [[30, '30 s'], [60, '1 min'], [300, '5 min']] },
       { type: 'idleTest', when: (S) => S['idle.anim'] }
     ] }
   ] },
 
-  { id: 'dock', label: 'Barre des tâches', icon: 'dock', color: '#30b0c7', groups: [
-    { title: 'Dock Island', rows: [
-      { type: 'toggle', key: 'dock.enabled', label: 'Afficher le dock', desc: 'Remplace la barre des tâches : en verre, flottante et arrondie' }
-    ], desc: 'Clic : ouvrir l\'appli, ou passer à sa fenêtre (re-clic = réduire). Clic droit : fenêtres, épingler, fermer. Glisse les icônes pour les réordonner, ou dépose un .exe / raccourci pour l\'ajouter.' },
-    { title: 'Style', rows: [
-      { type: 'segment', key: 'dock.layout', label: 'Forme', desc: 'Pleine largeur : musique, minuteur ou météo à gauche, rien de vide',
-        options: [['full', 'Pleine largeur'], ['floating', 'Centré']] },
-      { type: 'segment', key: 'dock.style', label: 'Effet', options: [['glass', 'Verre Island'], ['acrylic', 'Flou réel (Windows 11)']] },
-      { type: 'segment', key: 'dock.size', label: 'Taille des icônes', options: [['small', 'Petite'], ['medium', 'Moyenne'], ['large', 'Grande']] },
-      { type: 'segment', key: 'dock.maxApps', label: 'Applis visibles', desc: 'Au-delà, elles passent dans le bouton •••',
-        options: [[0, 'Auto'], [6, '6'], [8, '8'], [10, '10'], [12, '12'], [16, '16']] },
-      { type: 'stepper', key: 'dock.margin', label: 'Écart avec le bas', min: 0, max: 40, step: 2, unit: 'px' },
-      { type: 'segment', key: 'dock.startButton', label: 'Bouton Démarrer', desc: 'Le clic droit ouvre toujours l\'autre',
-        options: [['launcher', 'Menu Island'], ['windows', 'Menu de Windows']] },
-      { type: 'segment', key: 'dock.minAnim', label: 'Réduire une fenêtre',
-        desc: 'Windows : l\'animation habituelle. Glisser : la fenêtre rétrécit vers son icône du dock et s\'efface (effet léger d\'Island).',
-        options: [['windows', 'Windows'], ['glide', 'Glisser']] },
-      { type: 'toggle', key: 'dock.previews', label: 'Aperçu au survol',
-        desc: 'Survoler une icône montre ses fenêtres en direct (clic : l\'ouvrir, ✕ ou clic molette : la fermer).' },
-      { type: 'toggle', key: 'dock.winKey', label: 'Touche Windows → menu Island',
-        desc: 'La touche Windows seule ouvre le menu Island. Les raccourcis (Windows + E, + D, + V…) marchent comme avant.' },
-      { type: 'toggle', key: 'dock.side', label: 'Îlot à côté du dock', desc: 'Mode centré : musique ou minuteur, à gauche du dock', when: (S) => S['dock.layout'] === 'floating' },
-      { type: 'toggle', key: 'dock.controlCenter', label: 'Centre de contrôle', desc: 'Clic sur Wi-Fi / son. Clic droit : réglages rapides de Windows' }
-    ], when: (S) => S['dock.enabled'] },
-    { title: 'Barre des tâches de Windows', rows: [
-      { type: 'toggle', key: 'dock.replace', label: 'Remplacer la barre Windows',
-        desc: 'La barre Windows est cachée, le dock prend sa place. Le bouton ⌃ du dock la montre quelques secondes (icônes cachées). Elle est remise comme avant quand Island se ferme.' },
-      { type: 'toggle', key: 'dock.reserve', label: 'Réserver la place du dock', when: (S) => S['dock.replace'],
-        desc: 'Les fenêtres agrandies s\'arrêtent au-dessus du dock, comme avec la barre Windows' }
-    ], when: (S) => S['dock.enabled'] },
-    { title: 'Applis', rows: [
-      { type: 'action', label: 'Ajouter une appli', desc: 'Choisis un programme (.exe) ou un raccourci', text: 'Ajouter…', run: () => api.dockAddPin() },
-      { type: 'action', label: 'Reprendre les applis de Windows', desc: 'Remplace le dock par les applis épinglées à la barre Windows', text: 'Réimporter',
-        run: () => { api.dockReimport(); toast('Applis réimportées'); } }
-    ], when: (S) => S['dock.enabled'] }
-  ] },
-
-  { id: 'files', label: 'Fichiers', icon: 'files', color: '#0a84ff', groups: [
-    { rows: [{ type: 'openFiles' }, { type: 'filesStatus' }] },
-    { title: 'Remplacer l\'Explorateur', rows: [
-      { type: 'toggle', key: 'files.winE', label: 'Windows + E ouvre Fichiers Island' },
-      { type: 'toggle', key: 'files.fromIsland', label: 'Dossiers ouverts depuis Island', desc: 'Dock, menu Démarrer, étagère, « afficher dans le dossier »' },
-      { type: 'toggle', key: 'files.takeover', label: 'Remplacer les fenêtres de l\'Explorateur',
-        desc: 'Toute fenêtre de l\'Explorateur qui s\'ouvre (Ce PC, Téléchargements, un dossier…) est refermée et rouverte dans Fichiers Island, au même endroit. Panneau de configuration et Corbeille restent à Windows.' },
-      { type: 'toggle', key: 'files.default', label: 'Dossiers ouverts par toutes les applis',
-        desc: 'Double-clic sur un dossier du bureau, raccourcis… Désactive ce réglage avant de désinstaller Island. Le bureau et les fenêtres « Enregistrer sous » restent ceux de Windows.' },
-      { type: 'toggle', key: 'files.dialogHelper', label: 'Aide « Ouvrir / Enregistrer sous »', desc: 'Une petite liste « Aller vers… » apparaît à côté : dossiers ouverts dans Fichiers Island, récents, épinglés' }
-    ] },
-    { title: 'Affichage', rows: [
-      { type: 'segment', key: 'files.theme', label: 'Thème', options: [['auto', 'Comme Windows'], ['dark', 'Sombre'], ['light', 'Clair']] },
-      { type: 'segment', key: 'files.startAt', label: 'S\'ouvre sur', options: [['pc', 'Ce PC'], ['home', 'Accueil']] },
-      { type: 'toggle', key: 'files.hidden', label: 'Afficher les fichiers cachés' },
-      { type: 'toggle', key: 'files.ext', label: 'Afficher les extensions', desc: '.pdf, .docx, .jpg…' }
-    ] }
-  ] },
-
-  { id: 'lock', label: 'Écran de verrouillage', icon: 'lock', color: '#0a84ff', groups: [
-    { title: 'Écran Island', rows: [
-      { type: 'toggle', key: 'lock.enabled', label: 'Écran de verrouillage Island',
-        desc: 'Heure, météo, lecture en cours et citation. Il s\'affiche quand le PC est inactif, ou avec « Verrouiller » (menu Island, centre de contrôle).' },
-      { type: 'segment', key: 'lock.idleMin', label: 'Quand le PC est inactif', when: (S) => S['lock.enabled'],
-        desc: 'Pas pendant une vidéo en plein écran ou regardée dans le navigateur',
-        options: [[0, 'Jamais'], [2, '2 min'], [5, '5 min'], [10, '10 min'], [15, '15 min'], [30, '30 min']] },
-      { type: 'toggle', key: 'lock.lockWindows', label: 'Verrouiller Windows en sortant', when: (S) => S['lock.enabled'],
-        desc: 'Une touche ou un clic : l\'écran remonte et Windows demande ton code PIN. Désactivé : il se ferme simplement, comme un écran de veille.' },
-      { type: 'noCurtain', when: (S) => S['lock.enabled'] && S['lock.lockWindows'] },
-      { type: 'lockTest', when: (S) => S['lock.enabled'] }
-    ] },
-    { title: 'Contenu', rows: [
-      { type: 'segment', key: 'lock.media', label: 'Lecture en cours', desc: 'YouTube, Spotify… Sans paroles trouvées, la miniature reste',
-        options: [['cover', 'Grande miniature'], ['lyrics', 'Paroles']] },
-      { type: 'toggle', key: 'lock.weather', label: 'Météo', desc: 'Ville choisie dans la page Météo, et les 3 jours suivants' },
-      { type: 'toggle', key: 'lock.quotes', label: 'Citation', desc: '169 citations (proverbes africains, La Fontaine, Hugo, Mandela…), chacune avec son ambiance animée. Toutes passent avant qu\'une revienne.' },
-      { type: 'text', key: 'lock.name', label: 'Ton prénom', desc: 'Pour « Bonsoir … ». Vide : le nom du compte Windows', placeholder: 'Henoc' }
-    ], when: (S) => S['lock.enabled'] },
-    { title: 'Apparence', rows: [
-      { type: 'segment', key: 'lock.bg', label: 'Fond', desc: 'Ambiance : le paysage animé de la citation (lever de soleil, mer, montagne, savane…) remplit tout l\'écran',
-        options: [['quote', 'Ambiance de la citation'], ['wallpaper', 'Fond du bureau'], ['gradient', 'Dégradé animé']] },
-      { type: 'toggle', key: 'lock.dim', label: 'Assombrir après 30 s', desc: 'Économise la batterie ; bouger la souris rallume' }
-    ], when: (S) => S['lock.enabled'] }
-  ] },
-
-  { id: 'activity', label: 'Activités', icon: 'bolt', color: '#ff9f0a', groups: [
-    { title: 'Fichiers', rows: [
-      { type: 'toggle', key: 'activity.downloads', label: 'Téléchargements', desc: 'Progression (taille, vitesse) puis « terminé »' },
-      { type: 'toggle', key: 'activity.received', label: 'Fichiers reçus', desc: 'Nouveau fichier dans Téléchargements (partage, Bluetooth…)' },
-      { type: 'toggle', key: 'activity.addToShelf', label: 'Ajouter à l\'étagère', desc: 'Les fichiers téléchargés ou reçus vont aussi dans l\'onglet Fichiers' }
-    ] },
-    { title: 'Appareils et réseau', rows: [
-      { type: 'toggle', key: 'activity.power', label: 'Chargeur', desc: 'Branché / débranché, avec le niveau de batterie' },
-      { type: 'toggle', key: 'activity.devices', label: 'Appareils', desc: 'Clé USB, écouteurs, AirPods, souris, téléphone…' },
-      { type: 'toggle', key: 'activity.network', label: 'Réseau', desc: 'Connexion à un Wi-Fi ou à un câble Ethernet' }
-    ] },
-    { title: 'Clavier et copie', rows: [
-      { type: 'toggle', key: 'activity.capslock', label: 'Verr. Maj', desc: 'Affiche « activé » ou « désactivé » à chaque appui' },
-      { type: 'toggle', key: 'activity.copy', label: 'Copie', desc: 'Indique qu\'un texte, une image ou un fichier a été copié, sans montrer le contenu' }
-    ] }
-  ] },
-
-  { id: 'cursor', label: 'Curseurs', icon: 'cursor', color: '#34c759', groups: [
-    { title: 'Curseurs Island', rows: [
-      { type: 'toggle', key: 'cursor.enabled', label: 'Utiliser les curseurs Island',
-        desc: 'Remplace les curseurs de Windows partout. Désactivé : les curseurs d\'avant sont remis.' }
-    ] },
-    { title: 'Thème', rows: [{ type: 'cursorThemes' }] },
-    { title: 'Mon image', when: (S) => S['cursor.theme'] === 'custom', rows: [{ type: 'cursorCustom' }],
-      desc: 'Une image PNG avec un fond transparent rend le mieux. Les autres curseurs (texte, flèches…) prennent la couleur choisie.' },
-    { title: 'Réglages', rows: [
-      { type: 'cursorColor' },
-      { type: 'segment', key: 'cursor.size', label: 'Taille', options: [[32, 'Petit'], [48, 'Moyen'], [64, 'Grand'], [96, 'Très grand'], [128, 'Géant']] },
-      { type: 'toggle', key: 'cursor.anim', label: 'Animation', when: (S) => S['cursor.theme'] !== 'custom',
-        desc: 'Les yeux clignent, les flammes dansent, la fumée d\'ombre bouge, le néon pulse… (Occupé tourne toujours)' }
-    ] },
-    { title: 'Aperçu', rows: [{ type: 'cursorPreview' }] }
-  ] },
-
-  { id: 'pages', label: 'Onglets', icon: 'pages', color: '#0a84ff', groups: [
-    { title: 'Onglets affichés dans la pilule ouverte', desc: 'Il en faut au moins un.', rows: [
+  { id: 'open', cat: 'Island', label: 'Pilule ouverte', icon: 'pages', color: '#0a84ff', groups: [
+    { title: 'Onglets', desc: 'Il en faut au moins un.', rows: [
       { type: 'toggle', key: 'pages.music', label: 'Musique' },
-      { type: 'toggle', key: 'pages.files', label: 'Fichiers' },
+      { type: 'toggle', key: 'pages.files', label: 'Fichiers', desc: 'Étagère et textes copiés' },
       { type: 'toggle', key: 'pages.focus', label: 'Focus', desc: 'Pomodoro et eau' },
       { type: 'toggle', key: 'pages.todo', label: 'Tâches' },
-      { type: 'toggle', key: 'pages.system', label: 'Système', desc: 'Météo, PC et calendrier' },
+      { type: 'toggle', key: 'pages.system', label: 'Système', desc: 'Météo, PC, calendrier' },
       { type: 'toggle', key: 'pages.notifs', label: 'Notifs' }
-    ] }
-  ] },
-
-  { id: 'music', label: 'Musique et paroles', icon: 'music', color: '#ff375f', groups: [
+    ] },
     { title: 'Musique', rows: [
-      { type: 'toggle', key: 'music.enabled', label: 'Afficher la musique', desc: 'Pochette, titre et contrôles (Spotify, YouTube…)' }
+      { type: 'toggle', key: 'music.enabled', label: 'Afficher la musique', desc: 'Spotify, YouTube, Lecteur Island…' },
+      { type: 'toggle', key: 'music.lyrics', label: 'Paroles synchronisées', when: (S) => S['music.enabled'] },
+      { type: 'toggle', key: 'music.compactLyrics', label: 'Paroles dans la pilule fermée', when: (S) => S['music.enabled'] && S['music.lyrics'] }
     ] },
-    { title: 'Paroles', rows: [
-      { type: 'toggle', key: 'music.lyrics', label: 'Paroles synchronisées', desc: 'Recherchées sur LRCLIB' },
-      { type: 'toggle', key: 'music.compactLyrics', label: 'Paroles dans la pilule fermée', desc: 'Sinon : titre — artiste' }
+    { title: 'Étagère', desc: 'Textes copiés : gardés pendant la session seulement, jamais les mots de passe. Fichiers : gardés même après un redémarrage.', rows: [
+      { type: 'toggle', key: 'clip.enabled', label: 'Garder les textes copiés' },
+      { type: 'segment', key: 'clip.max', label: 'Textes au maximum', when: (S) => S['clip.enabled'], options: [[10, '10'], [30, '30'], [50, '50']] },
+      { type: 'segment', key: 'shelf.max', label: 'Fichiers au maximum', options: [[10, '10'], [20, '20'], [30, '30'], [50, '50']] },
+      { type: 'button', label: 'Vider l\'étagère', desc: 'Les fichiers restent sur ton PC', text: 'Tout retirer', action: 'shelf-clear', danger: true }
     ] }
   ] },
 
-  { id: 'notifs', label: 'Notifications', icon: 'bell', color: '#ff453a', groups: [
-    { title: 'Affichage', rows: [
+  { id: 'activity', cat: 'Island', label: 'Alertes', icon: 'bell', color: '#ff453a', groups: [
+    { title: 'Notifications', rows: [
       { type: 'toggle', key: 'notif.show', label: 'Afficher dans la pilule', desc: 'WhatsApp, navigateur, Outlook…' },
-      { type: 'toggle', key: 'notif.focusMute', label: 'Silence pendant le Focus', desc: 'Rien ne s\'affiche pendant une session de travail' },
-      { type: 'segment', key: 'notif.duration', label: 'Durée d\'affichage', options: [[4, '4 s'], [6, '6 s'], [10, '10 s']] }
+      { type: 'toggle', key: 'notif.focusMute', label: 'Silence pendant le Focus' },
+      { type: 'segment', key: 'notif.duration', label: 'Durée', options: [[4, '4 s'], [6, '6 s'], [10, '10 s']] }
     ] },
-    { title: 'Applis', desc: 'Les applis désactivées restent dans l\'onglet Notifs, mais ne s\'affichent plus dans la pilule.', rows: [
+    { title: 'Activités en direct', rows: [
+      { type: 'toggle', key: 'activity.downloads', label: 'Téléchargements' },
+      { type: 'toggle', key: 'activity.received', label: 'Fichiers reçus' },
+      { type: 'toggle', key: 'activity.addToShelf', label: 'Les mettre aussi dans l\'étagère' },
+      { type: 'toggle', key: 'activity.power', label: 'Chargeur branché / débranché' },
+      { type: 'toggle', key: 'activity.devices', label: 'Appareils', desc: 'Clé USB, écouteurs, téléphone…' },
+      { type: 'toggle', key: 'activity.network', label: 'Réseau', desc: 'Wi-Fi ou câble connecté' },
+      { type: 'toggle', key: 'activity.capslock', label: 'Verr. Maj' },
+      { type: 'toggle', key: 'activity.copy', label: 'Copie', desc: 'Sans montrer le contenu' }
+    ] },
+    { title: 'Applis', desc: 'Une appli désactivée reste dans l\'onglet Notifs, sans s\'afficher dans la pilule.', rows: [
       { type: 'apps' }
-    ] }
+    ], when: (S) => S['notif.show'] }
   ] },
 
-  { id: 'todo', label: 'Tâches', icon: 'check', color: '#30d158', groups: [
-    { title: 'Nouveau jour', rows: [
+  { id: 'focus', cat: 'Island', label: 'Focus et tâches', icon: 'timer', color: '#bf5af2', groups: [
+    { title: 'Pomodoro', rows: [
+      { type: 'stepper', key: 'focus.work', label: 'Concentration', min: 5, max: 120, step: 5, unit: 'min' },
+      { type: 'stepper', key: 'focus.brk', label: 'Pause', min: 1, max: 60, step: 1, unit: 'min' },
+      { type: 'toggle', key: 'focus.autoBreak', label: 'Pause automatique' }
+    ] },
+    { title: 'Eau', rows: [
+      { type: 'toggle', key: 'water.on', label: 'Rappels pour boire' },
+      { type: 'segment', key: 'water.every', label: 'Toutes les', when: (S) => S['water.on'], options: [[30, '30 min'], [45, '45 min'], [60, '1 h'], [90, '1 h 30']] },
+      { type: 'toggle', key: 'water.night', label: 'Pas la nuit', desc: 'De 22 h à 7 h', when: (S) => S['water.on'] },
+      { type: 'stepper', key: 'water.goal', label: 'Verres par jour', min: 1, max: 20, step: 1, unit: 'verres' }
+    ] },
+    { title: 'Tâches', rows: [
       { type: 'toggle', key: 'todo.carry', label: 'Reporter les tâches non faites', desc: 'Sinon, la liste repart à zéro chaque matin' }
     ] }
   ] },
 
-  { id: 'focus', label: 'Pomodoro', icon: 'timer', color: '#bf5af2', groups: [
-    { title: 'Durées', rows: [
-      { type: 'stepper', key: 'focus.work', label: 'Concentration', min: 5, max: 120, step: 5, unit: 'min' },
-      { type: 'stepper', key: 'focus.brk', label: 'Pause', min: 1, max: 60, step: 1, unit: 'min' }
+  // ===== Windows =====
+  { id: 'dock', cat: 'Windows', label: 'Barre des tâches', icon: 'dock', color: '#30b0c7', groups: [
+    { rows: [
+      { type: 'toggle', key: 'dock.enabled', label: 'Dock Island', desc: 'Remplace la barre des tâches : en verre et arrondie' },
+      { type: 'toggle', key: 'dock.replace', label: 'Cacher la barre Windows', when: (S) => S['dock.enabled'], desc: 'Remise comme avant quand Island se ferme' },
+      { type: 'toggle', key: 'dock.reserve', label: 'Réserver la place du dock', when: (S) => S['dock.enabled'] && S['dock.replace'], desc: 'Les fenêtres agrandies s\'arrêtent au-dessus' }
+    ], desc: 'Clic droit sur une icône : fenêtres, épingler, fermer. Glisse pour réordonner, dépose un .exe pour l\'ajouter.' },
+    { title: 'Style', rows: [
+      { type: 'segment', key: 'dock.layout', label: 'Forme', options: [['full', 'Pleine largeur'], ['floating', 'Centré']] },
+      { type: 'segment', key: 'dock.style', label: 'Effet', options: [['glass', 'Verre Island'], ['acrylic', 'Flou Windows 11']] },
+      { type: 'segment', key: 'dock.size', label: 'Icônes', options: [['small', 'Petites'], ['medium', 'Moyennes'], ['large', 'Grandes']] },
+      { type: 'segment', key: 'dock.maxApps', label: 'Applis visibles', desc: 'Au-delà : bouton •••',
+        options: [[0, 'Auto'], [6, '6'], [8, '8'], [10, '10'], [12, '12'], [16, '16']] },
+      { type: 'stepper', key: 'dock.margin', label: 'Écart avec le bas', min: 0, max: 40, step: 2, unit: 'px' },
+      { type: 'toggle', key: 'dock.side', label: 'Îlot à côté du dock', desc: 'Musique ou minuteur', when: (S) => S['dock.layout'] === 'floating' }
+    ], when: (S) => S['dock.enabled'] },
+    { title: 'Comportement', rows: [
+      { type: 'segment', key: 'dock.startButton', label: 'Bouton Démarrer', desc: 'Le clic droit ouvre l\'autre',
+        options: [['launcher', 'Menu Island'], ['windows', 'Menu Windows']] },
+      { type: 'toggle', key: 'dock.winKey', label: 'Touche Windows → menu Island', desc: 'Les raccourcis Windows + lettre marchent comme avant' },
+      { type: 'segment', key: 'dock.minAnim', label: 'Réduire une fenêtre', options: [['windows', 'Animation Windows'], ['glide', 'Glisser vers l\'icône']] },
+      { type: 'toggle', key: 'dock.previews', label: 'Aperçu des fenêtres au survol' },
+      { type: 'toggle', key: 'dock.controlCenter', label: 'Centre de contrôle', desc: 'Clic sur Wi-Fi / son' }
+    ], when: (S) => S['dock.enabled'] },
+    { title: 'Applis', rows: [
+      { type: 'action', label: 'Ajouter une appli', desc: 'Un programme (.exe) ou un raccourci', text: 'Ajouter…', run: () => api.dockAddPin() },
+      { type: 'action', label: 'Reprendre les applis de Windows', desc: 'Celles épinglées à la barre Windows', text: 'Réimporter',
+        run: () => { api.dockReimport(); toast('Applis réimportées'); } }
+    ], when: (S) => S['dock.enabled'] }
+  ] },
+
+  { id: 'files', cat: 'Windows', label: 'Fichiers', icon: 'files', color: '#0a84ff', groups: [
+    { rows: [{ type: 'openFiles' }, { type: 'filesStatus' }] },
+    { title: 'Remplacer l\'Explorateur', rows: [
+      { type: 'toggle', key: 'files.winE', label: 'Windows + E' },
+      { type: 'toggle', key: 'files.fromIsland', label: 'Dossiers ouverts depuis Island', desc: 'Dock, menu, étagère' },
+      { type: 'toggle', key: 'files.takeover', label: 'Fenêtres de l\'Explorateur', desc: 'Rouvertes dans Fichiers Island (sauf Panneau de configuration et Corbeille)' },
+      { type: 'toggle', key: 'files.default', label: 'Dossiers ouverts par toutes les applis', desc: 'À désactiver avant de désinstaller Island' },
+      { type: 'toggle', key: 'files.dialogHelper', label: 'Aide « Ouvrir / Enregistrer sous »', desc: 'Une liste « Aller vers… » à côté' }
     ] },
-    { title: 'Enchaînement', rows: [
-      { type: 'toggle', key: 'focus.autoBreak', label: 'Lancer la pause automatiquement', desc: 'À la fin d\'une session de concentration' }
+    { title: 'Affichage', rows: [
+      { type: 'segment', key: 'files.theme', label: 'Thème', options: [['auto', 'Comme Windows'], ['dark', 'Sombre'], ['light', 'Clair']] },
+      { type: 'segment', key: 'files.startAt', label: 'S\'ouvre sur', options: [['pc', 'Ce PC'], ['home', 'Accueil']] },
+      { type: 'toggle', key: 'files.hidden', label: 'Fichiers cachés' },
+      { type: 'toggle', key: 'files.ext', label: 'Extensions', desc: '.pdf, .docx, .jpg…' }
     ] }
   ] },
 
-  { id: 'water', label: 'Eau', icon: 'drop', color: '#32ade6', groups: [
-    { title: 'Rappels', rows: [
-      { type: 'toggle', key: 'water.on', label: 'Rappels pour boire' },
-      { type: 'segment', key: 'water.every', label: 'Intervalle', options: [[30, '30 min'], [45, '45 min'], [60, '1 h'], [90, '1 h 30']] },
-      { type: 'toggle', key: 'water.night', label: 'Pas de rappel la nuit', desc: 'Entre 22 h et 7 h' }
+  { id: 'lock', cat: 'Windows', label: 'Verrouillage', icon: 'lock', color: '#0a84ff', groups: [
+    { rows: [
+      { type: 'toggle', key: 'lock.enabled', label: 'Écran de verrouillage Island', desc: 'Heure, météo, musique et citation' },
+      { type: 'segment', key: 'lock.idleMin', label: 'PC inactif depuis', when: (S) => S['lock.enabled'], desc: 'Jamais pendant une vidéo',
+        options: [[0, 'Jamais'], [2, '2 min'], [5, '5 min'], [10, '10 min'], [15, '15 min'], [30, '30 min']] },
+      { type: 'toggle', key: 'lock.lockWindows', label: 'Verrouiller Windows en sortant', desc: 'Windows demande ensuite ton code PIN', when: (S) => S['lock.enabled'] },
+      { type: 'noCurtain', when: (S) => S['lock.enabled'] && S['lock.lockWindows'] },
+      { type: 'lockTest', when: (S) => S['lock.enabled'] }
     ] },
-    { title: 'Objectif', rows: [
-      { type: 'stepper', key: 'water.goal', label: 'Verres par jour', min: 1, max: 20, step: 1, unit: 'verres' }
-    ] }
+    { title: 'Contenu', rows: [
+      { type: 'toggle', key: 'lock.quotes', label: 'Citation', desc: '169 citations, chacune avec son ambiance animée' },
+      { type: 'segment', key: 'lock.bg', label: 'Fond', col: true,
+        options: [['quote', 'Ambiance de la citation'], ['wallpaper', 'Fond du bureau'], ['gradient', 'Dégradé']] },
+      { type: 'toggle', key: 'lock.weather', label: 'Météo' },
+      { type: 'segment', key: 'lock.media', label: 'Musique', options: [['cover', 'Miniature'], ['lyrics', 'Paroles']] },
+      { type: 'toggle', key: 'lock.dim', label: 'Assombrir après 30 s' },
+      { type: 'text', key: 'lock.name', label: 'Ton prénom', desc: 'Pour « Bonsoir … »', placeholder: 'Henoc' }
+    ], when: (S) => S['lock.enabled'] }
   ] },
 
-  { id: 'shelf', label: 'Fichiers et textes', icon: 'clip', color: '#ff9f0a', groups: [
-    { title: 'Textes copiés', rows: [
-      { type: 'toggle', key: 'clip.enabled', label: 'Garder les textes copiés', desc: 'Ctrl+C : le texte apparaît dans l\'onglet Fichiers' },
-      { type: 'segment', key: 'clip.max', label: 'Textes au maximum', options: [[10, '10'], [30, '30'], [50, '50']] }
-    ], desc: 'Temporaires : gardés seulement pendant la session, jamais enregistrés sur le disque. Ils disparaissent quand Island se ferme ou se met à jour. Les mots de passe copiés depuis un gestionnaire (Bitwarden, KeePass…) ne sont jamais gardés.' },
-    { title: 'Fichiers', rows: [
-      { type: 'segment', key: 'shelf.max', label: 'Fichiers au maximum', options: [[10, '10'], [20, '20'], [30, '30'], [50, '50']] }
-    ], desc: 'La liste est gardée en permanence, même après un redémarrage ou une mise à jour. Island garde un lien vers chaque fichier : s\'il est supprimé ou déplacé, il apparaît grisé.' },
-    { title: 'Étagère', rows: [
-      { type: 'button', label: 'Vider l\'étagère', desc: 'Les fichiers ne sont pas supprimés de ton PC', text: 'Tout retirer', action: 'shelf-clear', danger: true }
-    ] }
-  ] },
-
-  { id: 'weather', label: 'Météo', icon: 'sun', color: '#ffb800', groups: [
-    { title: 'Ville', rows: [{ type: 'place' }] }
+  { id: 'cursor', cat: 'Windows', label: 'Curseurs', icon: 'cursor', color: '#34c759', groups: [
+    { rows: [
+      { type: 'toggle', key: 'cursor.enabled', label: 'Curseurs Island', desc: 'Désactivé : les curseurs d\'avant reviennent' }
+    ] },
+    { title: 'Thème', rows: [{ type: 'cursorThemes' }] },
+    { title: 'Mon image', when: (S) => S['cursor.theme'] === 'custom', rows: [{ type: 'cursorCustom' }],
+      desc: 'Un PNG avec fond transparent rend le mieux.' },
+    { title: 'Réglages', rows: [
+      { type: 'cursorColor' },
+      { type: 'segment', key: 'cursor.size', label: 'Taille', options: [[32, 'Petit'], [48, 'Moyen'], [64, 'Grand'], [96, 'Très grand'], [128, 'Géant']] },
+      { type: 'toggle', key: 'cursor.anim', label: 'Animation', when: (S) => S['cursor.theme'] !== 'custom' }
+    ] },
+    { title: 'Aperçu', rows: [{ type: 'cursorPreview' }] }
   ] },
 
   { id: 'about', label: 'À propos', icon: 'info', color: '#636366', bottom: true, groups: [
     { rows: [{ type: 'about' }] }
   ] }
 ];
+// Anciens noms de pages (liens depuis la pilule, Fichiers…)
+const ALIASES = { weather: 'general', pages: 'open', music: 'open', shelf: 'open', notifs: 'activity', todo: 'focus', water: 'focus' };
 
 // ---------- Petits outils ----------
 function el(tag, cls, text) {
@@ -409,7 +357,8 @@ const builders = {
       sw.querySelector('input').checked = st.on;
       if (!st.packaged) {
         row.classList.add('disabled');
-        row.querySelector('small').textContent = 'Disponible dans la version installée';
+        const lb = row.querySelector('.label');
+        (lb.querySelector('small') || lb.appendChild(el('small'))).textContent = 'Disponible dans la version installée';
       }
     });
     return row;
@@ -856,19 +805,51 @@ function renderNav() {
   for (const [boxId, bottom] of [['nav', false], ['nav-bottom', true]]) {
     const nav = $(boxId);
     nav.textContent = '';
+    let cat = null;
     for (const sec of SECTIONS.filter((x) => !!x.bottom === bottom)) {
-      const b = el('button', sec.id === current ? 'active' : '');
+      if (sec.cat && sec.cat !== cat) { cat = sec.cat; nav.appendChild(el('div', 'nav-cat', cat)); }
+      const b = el('button', sec.id === current && !query ? 'active' : '');
       const ico = el('span', 'ico');
       ico.style.background = sec.color;
       ico.innerHTML = `<svg viewBox="0 0 24 24">${ICON[sec.icon]}</svg>`;
       b.append(ico, document.createTextNode(sec.label));
-      b.addEventListener('click', () => show(sec.id));
+      b.addEventListener('click', () => { query = ''; $('find').value = ''; show(sec.id); });
       nav.appendChild(b);
     }
   }
 }
 
+// Recherche dans tous les réglages
+let query = '';
+const norm = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+function renderSearch() {
+  const q = norm(query);
+  $('title').textContent = 'Recherche';
+  const body = $('body');
+  body.textContent = '';
+  let n = 0;
+  for (const sec of SECTIONS) {
+    for (const g of sec.groups) {
+      if (g.when && !g.when(S)) continue;
+      const gHit = norm(sec.label + ' ' + (g.title || '')).includes(q);
+      const rows = g.rows.filter((r) => (!r.when || r.when(S)) && (gHit || norm((r.label || '') + ' ' + (r.desc || '') + ' ' + (r.options || []).map((o) => o[1]).join(' ')).includes(q)));
+      if (!rows.length) continue;
+      const group = el('div', 'group');
+      const t = el('button', 'group-title link', sec.label + (g.title ? ' › ' + g.title : ''));
+      t.addEventListener('click', () => { query = ''; $('find').value = ''; show(sec.id); });
+      group.appendChild(t);
+      const card = el('div', 'card');
+      for (const r of rows) card.appendChild(builders[r.type](r));
+      group.appendChild(card);
+      body.appendChild(group);
+      n += rows.length;
+    }
+  }
+  if (!n) body.appendChild(el('div', 'group-desc', 'Aucun réglage trouvé.'));
+}
+
 function renderPage() {
+  if (query) { renderSearch(); return; }
   const sec = SECTIONS.find((x) => x.id === current) || SECTIONS[0];
   $('title').textContent = sec.label;
   const body = $('body');
@@ -891,6 +872,7 @@ function renderPage() {
 }
 
 function show(id) {
+  id = ALIASES[id] || id;
   if (!SECTIONS.some((x) => x.id === id)) id = 'general';
   current = id;
   document.querySelector('.content').scrollTop = 0;
@@ -901,8 +883,9 @@ function show(id) {
 // Un réglage a changé (ici ou dans la pilule) : on redessine la page
 api.onSettings((all, key) => {
   S = all;
-  // Pendant une recherche de ville, on ne redessine que si la ville change
-  if (current === 'weather' && key !== 'weather.place') return;
+  // Pendant une saisie (ville, prénom), on ne redessine pas sous les doigts
+  const a = document.activeElement;
+  if (a && a.tagName === 'INPUT' && a.type !== 'range' && a.id !== 'find' && key !== 'weather.place') return;
   renderPage();
 });
 api.onGoto(show);
@@ -910,4 +893,5 @@ api.onGoto(show);
 $('close').addEventListener('click', () => api.appAction('close-settings'));
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') api.appAction('close-settings'); });
 
+$('find').addEventListener('input', () => { query = $('find').value.trim(); renderNav(); renderPage(); document.querySelector('.content').scrollTop = 0; });
 show(decodeURIComponent(location.hash.slice(1)) || 'general');

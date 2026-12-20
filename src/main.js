@@ -347,8 +347,8 @@ const BROWSERS = /^(brave|chrome|chromium|msedge|firefox|opera|opera_gx|vivaldi|
 let onPillSince = 0;
 let passSig = '';
 // Mode « navigateur » : dans un navigateur web, la pilule devient transparente au survol
-// (clic rapide = sur les onglets derrière) et ne s'ouvre qu'après 3,5 s. Ailleurs : normale.
-const DWELL_WEB = 3500;
+// (clic rapide = sur les onglets derrière) et ne s'ouvre qu'après le délai choisi (1 à 15 s). Ailleurs : normale.
+const dwellMs = () => Math.min(15, Math.max(1, Number(settings.get('island.dwell')) || 3.5)) * 1000;
 
 function setCapture(on) {
   if (on === capturing || !win) return;
@@ -357,10 +357,13 @@ function setCapture(on) {
 }
 
 function watchCursor() {
+  let restUntil = 0;   // souris loin de la pilule : on regarde 5 fois par seconde au lieu de 20
   setInterval(() => {
     if (!win || win.isDestroyed() || !win.isVisible()) return;
+    if (!capturing && Date.now() < restUntil) return;
     const c = screen.getCursorScreenPoint();
     const b = win.getBounds();
+    if (!capturing && (c.y > b.y + b.height + 160 || c.x < b.x - 160 || c.x > b.x + b.width + 160)) restUntil = Date.now() + 200;
     const cx = b.x + b.width / 2;
     const z = scale();
     const pos = isNotch() ? 'center' : settings.get('appearance.position');
@@ -384,7 +387,7 @@ function watchCursor() {
     let blocked = false, ghost = false;
     if (mode === 'always') { blocked = !altDown; ghost = onPill && !altDown && !rendererOpen; }
     else if (mode !== 'off') {
-      const waiting = mode === 'dwell' && fgBrowser && !rendererOpen && now - onPillSince < DWELL_WEB;
+      const waiting = mode === 'dwell' && fgBrowser && !rendererOpen && now - onPillSince < dwellMs();
       blocked = altDown || waiting;
       ghost = (altDown && (onPill || rendererOpen)) || (waiting && onPill);
     }

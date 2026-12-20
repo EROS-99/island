@@ -49,8 +49,12 @@ setInterval(() => {
 }, 120);
 
 // ================= Onglets =================
+// Onglet visible dans la pilule ouverte (pour ne rafraîchir que ce qu'on voit)
+const panelShown = (name) => pill.classList.contains('open') && !!document.querySelector(`.panel.active[data-panel="${name}"]`);
 function showTab(name) {
   if (name === 'music') lyricIndex = -1;   // recaler les paroles au retour sur l'onglet
+  if (name === 'system') setTimeout(() => refreshStats(), 0);
+  if (name === 'focus') setTimeout(() => renderFocus(), 0);
   document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
   document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('active', p.dataset.panel === name));
 }
@@ -509,7 +513,7 @@ document.querySelectorAll('.preset').forEach((b) => b.addEventListener('click', 
   api.setSetting('focus.work', w);
   api.setSetting('focus.brk', br);   // resetFocus() est appelé au retour du réglage
 }));
-setInterval(renderFocus, 250);
+setInterval(() => { if (focus.running || panelShown('focus')) renderFocus(); }, 250);
 renderFocus();
 
 // ================= Rappels d'eau =================
@@ -668,7 +672,7 @@ async function refreshStats() {
     $('st-extra').title = 'RAM utilisée / totale · PC allumé depuis';
   } catch { }
 }
-setInterval(refreshStats, 2000);
+setInterval(() => { if (panelShown('system')) refreshStats(); }, 2000);
 refreshStats();
 
 // ---------- Batterie ----------

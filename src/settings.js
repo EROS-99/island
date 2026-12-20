@@ -9,6 +9,7 @@ const DEFAULTS = {
   'island.enabled': true,
   'island.design': 'pill',            // pill (pilule flottante) | notch (encoche en haut, onglets Nook / Tray)
   'island.passThrough': 'dwell',     // dwell (s'ouvre après un court arrêt) | alt | always (Alt pour ouvrir) | off
+  'island.dwell': 3.5,               // navigateur : secondes de survol avant que la pilule s'ouvre (max 15)
 
   // Apparence
   'appearance.position': 'center',   // center | left | right
@@ -163,6 +164,7 @@ const ENUMS = {
   'dock.startButton': ['launcher', 'windows'],
   'dock.layout': ['full', 'floating'],
   'island.passThrough': ['dwell', 'alt', 'always', 'off'],
+  'island.dwell': [1, 2, 3.5, 5, 10, 15],
   'island.design': ['pill', 'notch'],
   'dock.minAnim': ['windows', 'glide'],
   'lock.media': ['cover', 'lyrics'],
