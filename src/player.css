@@ -96,9 +96,16 @@ input[type=range]:hover::-webkit-slider-thumb, input[type=range]:active::-webkit
 .row.on { background: rgba(255,255,255,.14); }
 .row.bad { opacity: .45; }
 .row .n { width: 22px; text-align: right; font-size: 11px; opacity: .5; font-variant-numeric: tabular-nums; flex: none; }
-.row .th { width: 38px; height: 38px; border-radius: 6px; flex: none; background: rgba(255,255,255,.08) center / cover; display: grid; place-items: center; }
-.row .th svg { width: 16px; height: 16px; opacity: .5; }
-.row .th.has svg { display: none; }
+.row .th { position: relative; width: 38px; height: 38px; border-radius: 6px; flex: none; background: rgba(255,255,255,.08) center / cover; display: grid; place-items: center; cursor: pointer; overflow: hidden; }
+.row .th > svg { width: 16px; height: 16px; opacity: .5; }
+.row .th.has > svg { display: none; }
+/* ▶ au survol de la pochette : un clic suffit */
+.row .th .pp { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.5); opacity: 0; transition: opacity .15s; }
+.row:hover .th .pp { opacity: 1; }
+.row .th .pp svg { width: 18px; height: 18px; fill: #fff; stroke: none; filter: drop-shadow(0 1px 3px rgba(0,0,0,.6)); }
+.row .th:hover .pp svg { transform: scale(1.15); }
+.row .th .pp .i-pause, .row.on .th .pp .i-play, body.paused .row.on .th .pp .i-pause { display: none; }
+.row.on .th .pp .i-pause, body.paused .row.on .th .pp .i-play { display: block; }
 .row .t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .row .t b { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row.on .t b { color: #30d158; }
@@ -150,3 +157,7 @@ body.drop .panel { outline: 2px dashed #30d158; outline-offset: -4px; }
   .now { width: 100%; margin: 0; }
   .panel { min-height: 300px; }
 }
+
+/* « Lire ensuite » : visible au survol de la ligne */
+.row .act.hov { display: none; }
+.row:hover .act.hov { display: grid; }

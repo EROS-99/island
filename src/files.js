@@ -601,30 +601,58 @@ async function audioThumb(file) {
 
 // ---------- Lecteur Island (fenêtre de musique à part) ----------
 let playerWin = null, playerQueued = null;
+// Taille et place du Lecteur, gardées d'une fois sur l'autre
+const playerBoundsFile = () => path.join(app.getPath('userData'), 'lecteur-fenetre.json');
+function savedPlayerBounds() {
+  try {
+    const b = JSON.parse(fs.readFileSync(playerBoundsFile(), 'utf8'));
+    if (!(b.width >= 360 && b.height >= 480)) return null;
+    // encore visible sur un des écrans branchés ?
+    // la barre du haut doit rester attrapable sur un des écrans branchés (écran débranché depuis ?)
+    const ok = screen.getAllDisplays().some(({ workArea: a }) =>
+      b.y >= a.y - 8 && b.y + 30 <= a.y + a.height && Math.min(b.x + b.width, a.x + a.width) - Math.max(b.x, a.x) >= 120);
+    return ok ? b : { width: b.width, height: b.height, max: b.max };
+  } catch { return null; }
+}
+let playerSaveT = null;
+function rememberPlayerBounds() {
+  clearTimeout(playerSaveT);
+  playerSaveT = setTimeout(() => {
+    if (!playerWin || playerWin.isDestroyed() || playerWin.isMinimized()) return;
+    const b = playerWin.getNormalBounds();
+    try { fs.writeFileSync(playerBoundsFile(), JSON.stringify({ ...b, max: playerWin.isMaximized() })); } catch { }
+  }, 400);
+}
+
 function openPlayer(list, index, add) {
   list = list || [];
   if (playerWin && !playerWin.isDestroyed()) {
     if (!list.length) { if (playerWin.isMinimized()) playerWin.restore(); playerWin.show(); playerWin.focus(); return; }
-    playerWin.webContents.send('fx:player', { list, index, add });
+    playerWin.webContents.send('fx:player', { list, index, add: !!add, next: add === 'next' });
     if (playerWin.isMinimized()) playerWin.restore();
     playerWin.show();
     if (!add) playerWin.focus();
     return;
   }
   const wa = screen.getPrimaryDisplay().workArea;
+  const sb = savedPlayerBounds() || {};
+  const pw = Math.min(sb.width || 760, wa.width), ph = Math.min(sb.height || 520, wa.height);
   playerWin = new BrowserWindow({
-    width: 760, height: 520, minWidth: 360, minHeight: 480, frame: false, show: false, title: 'Lecteur Island',
-    backgroundColor: '#14121c', x: wa.x + wa.width - 800, y: wa.y + Math.round((wa.height - 520) / 2),
+    width: pw, height: ph, minWidth: 360, minHeight: 480, frame: false, show: false, title: 'Lecteur Island',
+    backgroundColor: '#14121c', x: sb.x != null ? sb.x : wa.x + wa.width - pw - 40, y: sb.y != null ? sb.y : wa.y + Math.round((wa.height - ph) / 2),
     icon: path.join(__dirname, '..', 'assets', 'player256.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' }
   });
-  playerQueued = list.length ? { list, index, add: false } : { restore: true };
+  playerQueued = list.length ? { list, index, add: false } : { restore: true };   // lecteur fermé : « lire ensuite » = lire maintenant
   playerWin.loadFile(path.join(__dirname, 'player.html'));
   playerWin.webContents.once('did-finish-load', () => {
     if (playerQueued) playerWin.webContents.send('fx:player', playerQueued);
     playerQueued = null;
+    if (sb.max) playerWin.maximize();
     playerWin.show(); playerWin.focus();
   });
+  for (const ev of ['resize', 'move', 'maximize', 'unmaximize']) playerWin.on(ev, rememberPlayerBounds);
+  playerWin.on('close', () => { clearTimeout(playerSaveT); try { fs.writeFileSync(playerBoundsFile(), JSON.stringify({ ...playerWin.getNormalBounds(), max: playerWin.isMaximized() })); } catch { } });
   playerWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   playerWin.webContents.on('will-navigate', (e) => e.preventDefault());
   playerWin.on('closed', () => { playerWin = null; });
@@ -784,7 +812,7 @@ function handlers() {
         case 'analyze': analyze(win, a.id, a.root); return true;
         case 'watch': watch(win, a.key, a.dir); if (win && a.dir && /^([a-z]:\\|\\\\)/i.test(a.dir)) { win.fxCurrent = a.dir; pushRecent(a.dir); } return true;
         case 'audioMeta': return await audioMeta(a.path);
-        case 'player': openPlayer((a.list || []).filter((p) => typeof p === 'string'), a.index || 0, !!a.add); return true;
+        case 'player': openPlayer((a.list || []).filter((p) => typeof p === 'string'), a.index || 0, a.next ? 'next' : !!a.add); return true;
         case 'lib': { const L = loadLib(); return { favorites: L.favorites, playlists: L.playlists, history: L.history, meta: L.meta, session: L.session }; }
         case 'libSave': {
           const L = loadLib();

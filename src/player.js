@@ -36,7 +36,7 @@ const ICON = {
   edit: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
   trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
-  next: '<svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
+  next: '<svg viewBox="0 0 24 24"><path d="M3 6h12M3 11h7M3 16h7"/><path d="M14 11.5v8l6.5-4z" fill="currentColor"/></svg>',
   queue: '<svg viewBox="0 0 24 24"><path d="M3 6h12M3 12h12M3 18h7M18 13v8M14 17h8"/></svg>',
   folder: '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
   x: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>',
@@ -78,8 +78,9 @@ function rowHtml(p, i, opts = {}) {
   const on = cur >= 0 && (opts.queueRow ? i === cur : same(queue[cur], p));
   return `<li class="row${on ? ' on' : ''}${bad.has(p) ? ' bad' : ''}" data-i="${i}" data-p="${esc(p)}" title="${esc(p)}">
     <span class="n">${i + 1}</span><span class="eq"><i></i><i></i><i></i></span>
-    <span class="th" data-p="${esc(p)}">${ICON.note}</span>
+    <span class="th" data-p="${esc(p)}" title="Lire">${ICON.note}<i class="pp"><svg class="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg><svg class="i-pause" viewBox="0 0 24 24"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg></i></span>
     <span class="t"><b>${esc(titleOf(p))}</b><small>${esc(subOf(p) || baseName(p))}</small></span>
+    <button class="act hov" data-next title="Lire ensuite">${ICON.next}</button>
     <button class="act heart${isFav(p) ? ' on' : ''}" data-fav title="Favori">${ICON.heart}</button>
     <button class="act" data-more title="Plus">${ICON.more}</button></li>`;
 }
@@ -163,7 +164,22 @@ $('list').addEventListener('click', (e) => {
   const row = e.target.closest('.row');
   if (!row) return;
   const p = row.dataset.p;
+  // Un clic sur la pochette : jouer (ou pause si c'est le morceau en cours)
+  if (e.target.closest('.th')) {
+    const i = Number(row.dataset.i);
+    if (row.classList.contains('on') && (view !== 'queue' || i === cur)) { toggle(); return; }
+    if (view === 'queue') play(i); else setQueue(shown, shown.indexOf(p));
+    return;
+  }
   if (e.target.closest('[data-fav]')) { toggleFav(p); return; }
+  if (e.target.closest('[data-next]')) {
+    const i = Number(row.dataset.i);
+    if (view === 'queue' && i !== cur && cur >= 0) {   // déjà dans la file : on le déplace juste après
+      const [t] = queue.splice(i, 1); if (i < cur) cur--;
+      queue.splice(cur + 1, 0, t); saveSession(); render();
+    } else insertNext(p);
+    toast('Sera lu juste après'); return;
+  }
   if (e.target.closest('[data-more]')) { const r = e.target.closest('[data-more]').getBoundingClientRect(); trackMenu(p, Number(row.dataset.i), r.left - 180, r.bottom + 4); return; }
 });
 $('list').addEventListener('dblclick', (e) => {
@@ -471,6 +487,11 @@ api.onFx('fx:player', async (d) => {
   }
   const items = (d.list || []).filter(Boolean);
   if (!items.length) return;
+  if (d.next) {   // lire juste après le morceau en cours, dans l'ordre choisi
+    if (cur < 0) { setQueue(items, 0); return; }
+    queue.splice(cur + 1, 0, ...items); saveSession(); if (view === 'queue') render();
+    toast(items.length > 1 ? `${items.length} morceaux seront lus juste après` : 'Sera lu juste après'); return;
+  }
   if (d.add) { queue.push(...items); saveSession(); if (view === 'queue') render(); if (cur < 0) play(queue.length - items.length); return; }
   setQueue(items, d.index || 0);
 });

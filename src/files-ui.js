@@ -865,6 +865,7 @@ function contextMenu(p, it, x, y) {
   if (one && !one.dir && isReal(one.path)) items.push({ label: 'Ouvrir avec…', icon: 'open', do: () => fx('openWith', { path: one.path }) }, { label: 'Aperçu rapide', icon: 'eye', do: () => quickLook(p), key: 'Espace' });
   const songs = sel.filter((x) => AUD.test(x.name) && isReal(x.path));
   if (songs.length) items.push({ label: songs.length > 1 ? `Lire ces ${songs.length} musiques` : 'Lire dans le Lecteur Island', icon: 'music', do: () => playMusic(p, songs[0]) },
+    { label: 'Lire ensuite', icon: 'music', do: () => { fx('player', { list: songs.map((x) => x.path), next: true }); toast(songs.length > 1 ? 'Seront lues juste après' : 'Sera lue juste après'); } },
     { label: 'Ajouter à la file du Lecteur', icon: 'plus', do: () => { fx('player', { list: songs.map((x) => x.path), add: true }); toast('Ajouté à la file du Lecteur'); } });
   if (!files.length) { menu(items.concat(['-', { label: 'Copier', icon: 'copy', do: () => doCopy(false), key: 'Ctrl+C' }]), x, y); return; }
   items.push('-',
